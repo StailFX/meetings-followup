@@ -1,0 +1,155 @@
+{
+  "description": "Синтетический снимок для доски и сводки. Сроки считаются по календарной дате команды.",
+  "teamId": "demo",
+  "timeZone": "Europe/Moscow",
+  "asOfDate": "2026-12-11",
+  "meetings": [
+    {
+      "id": "m1",
+      "title": "Смета"
+    },
+    {
+      "id": "m2",
+      "title": "Договор"
+    },
+    {
+      "id": "m3",
+      "title": "Запуск"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "t1",
+      "meetingId": "m1",
+      "title": "Отправить смету",
+      "assignee": "Анна",
+      "dueDate": "2026-12-11",
+      "status": "todo",
+      "revision": 1,
+      "source": {
+        "meetingId": "m1",
+        "segmentId": "t1-s"
+      },
+      "assignmentState": "accepted"
+    },
+    {
+      "id": "t2",
+      "meetingId": "m2",
+      "title": "Проверить договор",
+      "assignee": "Олег",
+      "dueDate": "2026-12-10",
+      "status": "in_progress",
+      "revision": 1,
+      "source": {
+        "meetingId": "m2",
+        "segmentId": "t2-s"
+      },
+      "assignmentState": "accepted"
+    },
+    {
+      "id": "t3",
+      "meetingId": "m3",
+      "title": "Согласовать запуск",
+      "assignee": "Анна",
+      "dueDate": "2026-12-17",
+      "status": "todo",
+      "revision": 1,
+      "source": {
+        "meetingId": "m3",
+        "segmentId": "t3-s"
+      },
+      "assignmentState": "accepted"
+    },
+    {
+      "id": "t4",
+      "meetingId": "m3",
+      "title": "Обновить план",
+      "assignee": "Олег",
+      "dueDate": "2026-12-18",
+      "status": "todo",
+      "revision": 1,
+      "source": {
+        "meetingId": "m3",
+        "segmentId": "t4-s"
+      },
+      "assignmentState": "accepted"
+    },
+    {
+      "id": "t5",
+      "meetingId": "m2",
+      "title": "Отправить приложение",
+      "assignee": "Олег",
+      "dueDate": "2026-12-09",
+      "status": "done",
+      "revision": 1,
+      "source": {
+        "meetingId": "m2",
+        "segmentId": "t5-s"
+      },
+      "assignmentState": "accepted"
+    }
+  ],
+  "questions": [
+    {
+      "id": "q1",
+      "meetingId": "m1",
+      "text": "Какой язык нужен для второй версии?",
+      "status": "open"
+    },
+    {
+      "id": "q2",
+      "meetingId": "m3",
+      "text": "Утверждён ли логотип?",
+      "status": "closed"
+    }
+  ],
+  "expected": {
+    "overdue": [
+      "t2"
+    ],
+    "upcoming": [
+      "t1",
+      "t3"
+    ],
+    "openQuestions": [
+      "q1"
+    ],
+    "afterCompleteT1": {
+      "upcoming": [
+        "t3"
+      ]
+    }
+  },
+  "segments": [
+    {
+      "id": "t1-s",
+      "meetingId": "m1",
+      "revisionId": "r1",
+      "rawText": "Отправить смету."
+    },
+    {
+      "id": "t2-s",
+      "meetingId": "m2",
+      "revisionId": "r1",
+      "rawText": "Проверить договор."
+    },
+    {
+      "id": "t3-s",
+      "meetingId": "m3",
+      "revisionId": "r1",
+      "rawText": "Согласовать запуск."
+    },
+    {
+      "id": "t4-s",
+      "meetingId": "m3",
+      "revisionId": "r1",
+      "rawText": "Обновить план."
+    },
+    {
+      "id": "t5-s",
+      "meetingId": "m2",
+      "revisionId": "r1",
+      "rawText": "Отправить приложение."
+    }
+  ]
+}
