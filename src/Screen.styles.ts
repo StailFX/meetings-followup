@@ -45,6 +45,19 @@ export const screenStyles = `
 .rf-screen .rf-empty { color: var(--rf-muted); padding: 8px 0 16px; }
 .rf-screen .rf-footer { color: var(--rf-muted); font-size: 12px; margin-top: 28px; }
 .rf-screen .rf-warning { background: #fff0d6; color: #795214; padding: 14px; border-radius: 8px; margin-bottom: 18px; }
+.rf-screen .rf-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 18px; margin-bottom: 24px; padding: 20px; border: 1px solid var(--rf-line); border-radius: 14px; background: white; }
+.rf-screen .rf-controls label { display: grid; gap: 7px; color: var(--rf-muted); font-size: 13px; flex: 1 1 190px; min-width: 0; }
+.rf-screen select { font: inherit; color: var(--rf-ink); padding: 10px 12px; background: white; border: 1px solid #9caf9f; border-radius: 8px; width: 100%; }
+.rf-screen select:focus-visible, .rf-screen input:focus-visible { outline: 3px solid #3779c0; outline-offset: 3px; }
+.rf-screen .rf-control-hint { color: var(--rf-muted); font-size: 13px; flex: 2 1 220px; }
+.rf-screen .rf-question-meeting { color: var(--rf-muted); font-size: 12px; margin: -5px 0 16px; }
+.rf-screen .rf-price { font-size: 20px; font-weight: 650; }
+.rf-screen .rf-quota { margin-top: 20px; }
+.rf-screen .rf-progress { display: block; width: 100%; height: 8px; margin: 12px 0 20px; accent-color: var(--rf-pine); }
+.rf-screen .rf-quota-toggle { display: flex; gap: 8px; align-items: center; font-size: 13px; cursor: pointer; }
+.rf-screen .rf-quota-toggle input { accent-color: var(--rf-pine); width: 17px; height: 17px; flex-shrink: 0; }
+.rf-screen .rf-quota-message { background: #fff0d6; color: #795214; border-radius: 8px; padding: 12px; margin-top: 14px; font-size: 13px; }
+.rf-screen .rf-demo-note { color: var(--rf-muted); font-size: 12px; margin-top: 18px; }
 @media (max-width: 760px) {
   .rf-screen .rf-columns { grid-template-columns: 1fr; }
   .rf-screen .rf-panel { padding: 20px; }

@@ -1,5 +1,6 @@
 export type Task = {
   id: string;
+  meetingId: string;
   title: string;
   assignee: string;
   dueDate: string;
@@ -9,6 +10,7 @@ export type Task = {
 
 export type Question = {
   id: string;
+  meetingId: string;
   text: string;
   status: string;
 };
