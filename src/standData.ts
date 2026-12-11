@@ -1,14 +1,89 @@
-import type { Task, Question } from './followup';
+import {
+  appHref,
+  sourcePath,
+  type MeetingSummary,
+  type Question,
+  type QuestionStatus,
+  type SourceRef,
+  type Task,
+} from './followup';
 
 // Общий пояс команды на пилоте. Не зависит от настроек компьютера пользователя.
 export const TEAM_TIME_ZONE = 'Europe/Moscow';
+export const DEFAULT_BROJS_API_BASE = 'https://replica.readmepls.ru/api';
+export const SESSION_STORAGE_KEY = 'replica.session.token.v1';
+
+const BROJS_HOSTS = new Set(['ift-1.brojs.ru', 'static.brojs.ru']);
+
 export type FollowupData = {
   tasks: Task[];
   questions: Question[];
-  meetings: { id: string; title: string }[];
+  meetings: MeetingSummary[];
   asOfDate: string;
   timeZone: string;
 };
+
+export type SourceLinkRecord = {
+  source?: SourceRef | null;
+  meetingId?: string;
+  runId?: string | null;
+  segmentId?: string | null;
+};
+
+export type StandClientOptions = {
+  fetcher?: typeof fetch;
+  apiBaseUrl?: string;
+  includeRuns?: boolean;
+};
+
+export type SetQuestionStatusCommand = {
+  questionId: string;
+  expectedRevision: number;
+  requestId: string;
+  status: QuestionStatus;
+};
+
+function readStoredToken(): string | null {
+  try {
+    return typeof sessionStorage !== 'undefined'
+      ? sessionStorage.getItem(SESSION_STORAGE_KEY)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredToken(token: string): void {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(SESSION_STORAGE_KEY, token);
+    }
+  } catch {
+    // Fallback token is kept in client memory.
+  }
+}
+
+export function isBrojsHost(hostname?: string): boolean {
+  const host = hostname ?? (typeof window !== 'undefined' ? window.location.hostname : '');
+  return BROJS_HOSTS.has(host);
+}
+
+export function resolveApiBaseUrl(apiBaseUrl?: string, hostname?: string): string {
+  if (apiBaseUrl && apiBaseUrl.trim().length > 0) {
+    return apiBaseUrl.trim().replace(/\/+$/, '');
+  }
+  return isBrojsHost(hostname) ? DEFAULT_BROJS_API_BASE : '/api';
+}
+
+function isCrossOrigin(apiBase: string): boolean {
+  if (!/^https?:\/\//i.test(apiBase)) return false;
+  if (typeof window === 'undefined' || !window.location?.origin) return true;
+  try {
+    return new URL(apiBase, window.location.href).origin !== window.location.origin;
+  } catch {
+    return true;
+  }
+}
 
 export function calendarDate(now: Date, timeZone = TEAM_TIME_ZONE): string {
   const parts = new Intl.DateTimeFormat('en-US', {
@@ -18,60 +93,261 @@ export function calendarDate(now: Date, timeZone = TEAM_TIME_ZONE): string {
   return `${part('year')}-${part('month')}-${part('day')}`;
 }
 
-export function sourceHref(record: { runId?: string; segmentId?: string }): string | null {
-  if (!record.runId || !record.segmentId) return null;
-  return `/?${new URLSearchParams({ runId: record.runId, segmentId: record.segmentId })}`;
+export function resolveSourceRef(record: SourceLinkRecord): SourceRef | null {
+  if (record.source && record.source.meetingId && record.source.segmentId) {
+    return record.source;
+  }
+  if (record.meetingId && record.segmentId && !record.runId) {
+    return { meetingId: record.meetingId, segmentId: record.segmentId };
+  }
+  return null;
+}
+
+export function sourceHref(
+  record: SourceLinkRecord,
+  options?: { basePath?: string; standaloneBrojs?: boolean },
+): string | null {
+  const ref = resolveSourceRef(record);
+  if (ref) {
+    const route = sourcePath(ref);
+    const standalone = options?.standaloneBrojs ?? isBrojsHost();
+    if (standalone) {
+      return `/meetings-intake#${route}`;
+    }
+    return appHref(options?.basePath, route);
+  }
+  if (record.runId && record.segmentId) {
+    return `/?${new URLSearchParams({ runId: record.runId, segmentId: record.segmentId })}`;
+  }
+  return null;
 }
 
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
-function records<T>(payload: unknown, key: string, required: string[]): T[] {
+
+function isNullableString(value: unknown): boolean {
+  return value === undefined || value === null || typeof value === 'string';
+}
+
+function isOptionalSource(value: unknown): boolean {
+  return value === undefined
+    || value === null
+    || (object(value) && typeof value.meetingId === 'string' && typeof value.segmentId === 'string');
+}
+
+function isTaskRecord(item: unknown): item is Task {
+  return object(item)
+    && ['id', 'meetingId', 'title', 'status'].every((field) => typeof item[field] === 'string')
+    && ['assignee', 'dueDate', 'assignmentState', 'runId', 'segmentId', 'meetingTitle'].every(
+      (field) => isNullableString(item[field]),
+    )
+    && (item.revision === undefined || typeof item.revision === 'number')
+    && isOptionalSource(item.source);
+}
+
+function isQuestionRecord(item: unknown): item is Question {
+  return object(item)
+    && ['id', 'meetingId', 'text', 'status'].every((field) => typeof item[field] === 'string')
+    && ['runId', 'segmentId', 'meetingTitle'].every((field) => isNullableString(item[field]))
+    && (item.revision === undefined || typeof item.revision === 'number')
+    && isOptionalSource(item.source);
+}
+
+function parseList<T>(
+  payload: unknown,
+  key: 'tasks' | 'questions',
+  guard: (item: unknown) => item is T,
+): T[] {
   if (!object(payload) || !Array.isArray(payload[key])) {
     throw new Error(`Некорректный ответ /api/${key}.`);
   }
   const values = payload[key] as unknown[];
-  if (!values.every((item) => object(item)
-    && required.every((field) => typeof item[field] === 'string')
-    && ['runId', 'segmentId'].every((field) => item[field] === undefined || typeof item[field] === 'string'))) {
+  if (!values.every(guard)) {
     throw new Error(`Некорректные записи /api/${key}.`);
   }
-  return values as T[];
+  return values;
+}
+
+function parseRuns(payload: unknown): MeetingSummary[] {
+  if (!object(payload) || !Array.isArray(payload.meetings)) return [];
+  const meetings: MeetingSummary[] = [];
+  for (const item of payload.meetings) {
+    if (object(item) && typeof item.id === 'string' && typeof item.title === 'string') {
+      meetings.push({ id: item.id, title: item.title });
+    }
+  }
+  return meetings;
 }
 
 // Один клиент на смонтированный экран: обновления не создают новую сессию.
-export function createStandClient(fetcher: typeof fetch = (...args) => fetch(...args)) {
+export function createStandClient(
+  fetcherOrOptions?: typeof fetch | StandClientOptions,
+  maybeOptions?: Omit<StandClientOptions, 'fetcher'>,
+) {
+  const positionalFetcher = typeof fetcherOrOptions === 'function';
+  const options: StandClientOptions = positionalFetcher
+    ? { fetcher: fetcherOrOptions, ...maybeOptions }
+    : (fetcherOrOptions ?? {});
+  const fetcher: typeof fetch = options.fetcher ?? ((...args) => fetch(...args));
+  const apiBase = resolveApiBaseUrl(options.apiBaseUrl);
+  const crossOrigin = isCrossOrigin(apiBase);
+  const includeRuns = options.includeRuns ?? !positionalFetcher;
+
   let session: Promise<void> | undefined;
-  async function get(path: string, signal?: AbortSignal): Promise<unknown> {
-    const response = await fetcher(path, { credentials: 'same-origin', cache: 'no-store', signal });
-    if (!response.ok) throw new Error(`Не удалось загрузить ${path} (HTTP ${response.status}).`);
-    try { return await response.json(); }
-    catch { throw new Error(`Сервер вернул не JSON для ${path}. Проверьте настройку /api.`); }
+  let memorySessionToken: string | null = null;
+
+  function getSessionToken(): string | null {
+    const stored = readStoredToken();
+    if (stored) {
+      memorySessionToken = stored;
+      return stored;
+    }
+    return memorySessionToken;
   }
+
+  function saveSessionToken(token: string): void {
+    memorySessionToken = token;
+    writeStoredToken(token);
+  }
+
+  async function request(
+    subpath: string,
+    params: { signal?: AbortSignal; body?: object } = {},
+  ): Promise<unknown> {
+    const url = `${apiBase}${subpath}`;
+    const token = getSessionToken();
+    const headers: Record<string, string> = {};
+    if (token) headers['X-Replica-Session'] = token;
+    if (params.body !== undefined) headers['Content-Type'] = 'application/json';
+
+    const init: RequestInit = {
+      credentials: crossOrigin ? 'include' : 'same-origin',
+      cache: 'no-store',
+      signal: params.signal,
+    };
+    if (Object.keys(headers).length > 0) init.headers = headers;
+    if (params.body !== undefined) {
+      init.method = 'POST';
+      init.body = JSON.stringify(params.body);
+    }
+
+    const response = await fetcher(url, init);
+    if (!response.ok) {
+      let detail = '';
+      try {
+        const errPayload = await response.json();
+        if (object(errPayload) && typeof errPayload.detail === 'string') {
+          detail = errPayload.detail;
+        }
+      } catch {
+        // Ignore non-JSON error body.
+      }
+      throw new Error(
+        detail
+          ? `${detail} (HTTP ${response.status})`
+          : `Не удалось загрузить ${url} (HTTP ${response.status}).`,
+      );
+    }
+    try {
+      return await response.json();
+    } catch {
+      throw new Error(`Сервер вернул не JSON для ${url}. Проверьте настройку /api.`);
+    }
+  }
+
   function ensureSession() {
     if (!session) {
-      session = get('/api/session').then((value) => {
-        if (!object(value) || value.ok !== true) throw new Error('Не удалось создать сессию.');
-      }).catch((error: unknown) => { session = undefined; throw error; });
+      session = request('/session')
+        .then((value) => {
+          if (!object(value) || value.ok !== true) {
+            throw new Error('Не удалось создать сессию.');
+          }
+          if (typeof value.sessionToken === 'string' && value.sessionToken.length > 0) {
+            saveSessionToken(value.sessionToken);
+          }
+        })
+        .catch((error: unknown) => {
+          session = undefined;
+          throw error;
+        });
     }
     return session;
   }
+
+  async function loadRuns(signal?: AbortSignal): Promise<MeetingSummary[]> {
+    try {
+      const payload = await request('/runs', { signal });
+      return parseRuns(payload);
+    } catch (error: unknown) {
+      if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) {
+        throw error;
+      }
+      return [];
+    }
+  }
+
   return {
+    apiBase,
     async load(signal?: AbortSignal): Promise<FollowupData> {
       await ensureSession();
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-      const [taskPayload, questionPayload] = await Promise.all([
-        get('/api/tasks', signal), get('/api/questions', signal),
+      const [taskPayload, questionPayload, runMeetings] = await Promise.all([
+        request('/tasks', { signal }),
+        request('/questions', { signal }),
+        includeRuns ? loadRuns(signal) : Promise.resolve<MeetingSummary[]>([]),
       ]);
-      const tasks = records<Task>(taskPayload, 'tasks', [
-        'id', 'meetingId', 'title', 'assignee', 'dueDate', 'status', 'assignmentState',
-      ]);
-      const questions = records<Question>(questionPayload, 'questions', ['id', 'meetingId', 'text', 'status']);
-      const ids = [...new Set([...tasks, ...questions].map((item) => item.meetingId))].sort();
+      const tasks = parseList<Task>(taskPayload, 'tasks', isTaskRecord);
+      const questions = parseList<Question>(questionPayload, 'questions', isQuestionRecord);
+      const meetingMap = new Map<string, string>();
+      for (const meeting of runMeetings) {
+        meetingMap.set(meeting.id, meeting.title);
+      }
+      for (const item of [...tasks, ...questions]) {
+        if (!meetingMap.has(item.meetingId)) {
+          meetingMap.set(item.meetingId, item.meetingTitle || item.meetingId);
+        }
+      }
+      const meetings = Array.from(meetingMap, ([id, title]) => ({ id, title }))
+        .sort((a, b) => a.id.localeCompare(b.id));
       return {
-        tasks, questions, meetings: ids.map((id) => ({ id, title: id })),
-        asOfDate: calendarDate(new Date()), timeZone: TEAM_TIME_ZONE,
+        tasks,
+        questions,
+        meetings,
+        asOfDate: calendarDate(new Date()),
+        timeZone: TEAM_TIME_ZONE,
       };
+    },
+    async listMeetings(signal?: AbortSignal): Promise<MeetingSummary[]> {
+      await ensureSession();
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      return loadRuns(signal);
+    },
+    async listTasks(signal?: AbortSignal): Promise<Task[]> {
+      await ensureSession();
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      const payload = await request('/tasks', { signal });
+      return parseList<Task>(payload, 'tasks', isTaskRecord);
+    },
+    async listQuestions(signal?: AbortSignal): Promise<Question[]> {
+      await ensureSession();
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      const payload = await request('/questions', { signal });
+      return parseList<Question>(payload, 'questions', isQuestionRecord);
+    },
+    async setQuestionStatus(command: SetQuestionStatusCommand): Promise<Question> {
+      await ensureSession();
+      const payload = await request(`/questions/${encodeURIComponent(command.questionId)}`, {
+        body: {
+          requestId: command.requestId,
+          expectedRevision: command.expectedRevision,
+          status: command.status,
+        },
+      });
+      if (!isQuestionRecord(payload)) {
+        throw new Error('Некорректный ответ /api/questions.');
+      }
+      return payload;
     },
   };
 }

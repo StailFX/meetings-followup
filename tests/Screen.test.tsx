@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Screen from '../src/Screen';
 
@@ -87,4 +87,118 @@ test('запрет сохранения показывает предупреж�
   expect(screen.getByRole('alert')).toHaveTextContent('Не удалось сохранить');
   await user.click(screen.getByRole('button', { name: `Закрыть вопрос: ${question}` }));
   expect(counters()).toEqual(['1', '2', '0']);
+});
+
+test('в живом режиме с пустыми встречами Free не падает, а ссылки ведут в источник и на доску', async () => {
+  const user = userEvent.setup();
+  const navigate = jest.fn();
+  const emptyServices = {
+    listMeetings: jest.fn().mockResolvedValue([]),
+    listTasks: jest.fn().mockResolvedValue([]),
+    listQuestions: jest.fn().mockResolvedValue([]),
+    setQuestionStatus: jest.fn(),
+  };
+  const { unmount } = render(<Screen context={{ basePath: '/', navigate, services: emptyServices, asOfDate: '2026-12-11' }} />);
+  await screen.findByText('Поручений на эти даты нет.', {}, { timeout: 2000 }).catch(() => {});
+  await user.selectOptions(screen.getByLabelText('Демонстрационный тариф'), 'free');
+  expect(counters()).toEqual(['0', '0', '0']);
+  unmount();
+
+  const liveServices = {
+    listMeetings: jest.fn().mockResolvedValue([{ id: 'm1', title: 'Планёрка' }]),
+    listTasks: jest.fn().mockResolvedValue([
+      {
+        id: 't1',
+        meetingId: 'm1',
+        meetingTitle: 'Планёрка',
+        title: 'Смета',
+        assignee: 'Анна',
+        dueDate: '2026-12-10',
+        status: 'todo',
+        assignmentState: 'accepted',
+        source: { meetingId: 'm1', segmentId: 's1' },
+      },
+    ]),
+    listQuestions: jest.fn().mockResolvedValue([
+      {
+        id: 'q1',
+        meetingId: 'm1',
+        meetingTitle: 'Планёрка',
+        text: 'Язык релиза?',
+        status: 'open',
+        revision: 1,
+        source: { meetingId: 'm1', segmentId: 's2' },
+      },
+    ]),
+    setQuestionStatus: jest.fn().mockResolvedValue({
+      id: 'q1',
+      meetingId: 'm1',
+      meetingTitle: 'Планёрка',
+      text: 'Язык релиза?',
+      status: 'closed',
+      revision: 2,
+      source: { meetingId: 'm1', segmentId: 's2' },
+    }),
+  };
+  render(<Screen context={{ basePath: '/', navigate, services: liveServices, asOfDate: '2026-12-11', embedded: true }} />);
+  expect(await screen.findByText('Смета')).toBeVisible();
+  const sourceLinks = screen.getAllByRole('link', { name: 'К цитате ↗' });
+  await user.click(sourceLinks[0]);
+  expect(navigate).toHaveBeenCalledWith('/sources/m1/segments/s1');
+  await user.click(screen.getByRole('link', { name: 'Карточка на доске' }));
+  expect(navigate).toHaveBeenCalledWith('/board/tasks/t1');
+  await user.click(screen.getByRole('button', { name: 'Закрыть вопрос: Язык релиза?' }));
+  expect(liveServices.setQuestionStatus).toHaveBeenCalledWith(expect.objectContaining({
+    questionId: 'q1',
+    expectedRevision: 1,
+    status: 'closed',
+  }));
+});
+
+test('режим песочницы показывает бейдж «Песочница» и футер песочницы вместо «Живые данные»', async () => {
+  const sandboxServices = {
+    listMeetings: jest.fn().mockResolvedValue([]),
+    listTasks: jest.fn().mockResolvedValue([]),
+    listQuestions: jest.fn().mockResolvedValue([]),
+    setQuestionStatus: jest.fn(),
+  };
+  const { unmount } = render(
+    <Screen context={{ basePath: '/', services: sandboxServices, sandbox: true, embedded: true }} />,
+  );
+  expect(await screen.findByText('Песочница')).toBeVisible();
+  expect(screen.queryByText('Живые данные')).not.toBeInTheDocument();
+  expect(screen.getByText(/Локальная песочница/)).toBeVisible();
+  expect(screen.queryByRole('main')).not.toBeInTheDocument();
+  unmount();
+
+  render(<Screen context={{ basePath: '/', services: sandboxServices }} />);
+  expect(await screen.findByText('Живые данные')).toBeVisible();
+});
+
+test('entry.tsx поддерживает и RemoteSlot v1 mount(element, context), и BroJS fire.app mount(Component, element)', async () => {
+  const entry = await import('../src/entry');
+  expect(entry.contractVersion).toBe(1);
+  expect(typeof entry.default.default).toBe('function');
+
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+
+  let handle!: { unmount: () => void };
+  act(() => {
+    handle = entry.mount(container, { basePath: '/', mode: 'demo' });
+  });
+  expect(typeof handle?.unmount).toBe('function');
+  act(() => {
+    handle.unmount();
+  });
+
+  const Dummy = () => <div data-testid="brojs-root">standalone</div>;
+  act(() => {
+    entry.mount(Dummy, container);
+  });
+  expect(await screen.findByTestId('brojs-root')).toBeVisible();
+  act(() => {
+    entry.unmount();
+  });
+  container.remove();
 });

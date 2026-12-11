@@ -59,11 +59,22 @@ test('пустые входные данные дают пустые списк�
   expect(getFollowup([], [], '2026-12-11')).toEqual({ overdue: [], upcoming: [], openQuestions: [] });
 });
 
-
 test('поручение без календарного срока не считается просроченным', () => {
-  const task = { id: 'no-date', meetingId: 'm', title: 'Без срока', assignee: '',
-    dueDate: '', status: 'todo', assignmentState: 'accepted' };
-  const summary = getFollowup([task], [], '2026-12-11');
+  const emptyDateTask = {
+    id: 'no-date', meetingId: 'm', title: 'Без срока', assignee: '',
+    dueDate: '', status: 'todo', assignmentState: 'accepted',
+  };
+  const summary = getFollowup([emptyDateTask], [], '2026-12-11');
   expect(summary.overdue).toEqual([]);
   expect(summary.upcoming).toEqual([]);
+});
+
+test('поручения без срока (null, пустая строка или невалидная дата) не попадают в просроченные', () => {
+  const result = getFollowup([
+    task('', { id: 'empty-date' }),
+    task('2026-12-10', { id: 'null-date', dueDate: null }),
+    task('не дата', { id: 'bad-date' }),
+  ], [], '2026-12-11');
+  expect(result.overdue).toEqual([]);
+  expect(result.upcoming).toEqual([]);
 });

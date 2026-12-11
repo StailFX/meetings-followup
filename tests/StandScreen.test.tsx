@@ -83,3 +83,46 @@ test('деморежим не вызывает API', async () => {
   await waitFor(() => expect(screen.getByText('Отправить смету')).toBeVisible());
   expect(api.fetcher).not.toHaveBeenCalled();
 });
+
+test('стенд с dueDate: null, /api/runs и revision вопроса позволяет закрыть вопрос через POST', async () => {
+  const user = userEvent.setup();
+  const fetcher = jest.fn(async (path: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(path);
+    if (url === '/api/session') return { ok: true, status: 200, json: async () => ({ ok: true, sessionToken: 's-1' }) } as Response;
+    if (url === '/api/runs') return { ok: true, status: 200, json: async () => ({ meetings: [{ id: 'm1', title: 'Еженедельная планёрка' }] }) } as Response;
+    if (url === '/api/tasks') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          tasks: [{ id: 't-null', meetingId: 'm1', title: 'Задача без срока', assignee: null, dueDate: null, status: 'todo', assignmentState: 'accepted' }],
+        }),
+      } as Response;
+    }
+    if (url === '/api/questions') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          questions: [{ id: 'q-rev', meetingId: 'm1', text: 'Серверный вопрос', status: 'open', revision: 1, source: { meetingId: 'm1', segmentId: 'seg-1' } }],
+        }),
+      } as Response;
+    }
+    if (url === '/api/questions/q-rev' && init?.method === 'POST') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'q-rev', meetingId: 'm1', text: 'Серверный вопрос', status: 'closed', revision: 2, source: { meetingId: 'm1', segmentId: 'seg-1' } }),
+      } as Response;
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  globalThis.fetch = fetcher;
+
+  render(<Screen mode="stand" />);
+  expect(await screen.findByText('Серверный вопрос')).toBeVisible();
+  expect(screen.getByRole('option', { name: 'Еженедельная планёрка' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'К цитате ↗' })).toHaveAttribute('href', '/sources/m1/segments/seg-1');
+  await user.click(screen.getByRole('button', { name: 'Закрыть вопрос: Серверный вопрос' }));
+  expect(await screen.findByText('Закрытые вопросы (1)')).toBeVisible();
+});
