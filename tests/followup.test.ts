@@ -58,3 +58,12 @@ test('закрытие сметы убирает только её из ближ
 test('пустые входные данные дают пустые списки', () => {
   expect(getFollowup([], [], '2026-12-11')).toEqual({ overdue: [], upcoming: [], openQuestions: [] });
 });
+
+
+test('поручение без календарного срока не считается просроченным', () => {
+  const task = { id: 'no-date', meetingId: 'm', title: 'Без срока', assignee: '',
+    dueDate: '', status: 'todo', assignmentState: 'accepted' };
+  const summary = getFollowup([task], [], '2026-12-11');
+  expect(summary.overdue).toEqual([]);
+  expect(summary.upcoming).toEqual([]);
+});

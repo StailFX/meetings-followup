@@ -1,0 +1,85 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import Screen from '../src/Screen';
+import { calendarDate } from '../src/standData';
+
+const task = { id: 't', meetingId: 'meeting-1', runId: 'run-1', segmentId: 's2',
+  title: 'Поручение со стенда', assignee: 'Олег', dueDate: calendarDate(new Date()),
+  status: 'todo', assignmentState: 'pending' };
+const question = { id: 'q', meetingId: 'meeting-2', runId: 'run-2', segmentId: 's3',
+  text: 'Вопрос со стенда', status: 'open' };
+const originalFetch = globalThis.fetch;
+afterEach(() => { globalThis.fetch = originalFetch; });
+function installApi() {
+  let tasks = [task];
+  let questions = [question];
+  const fetcher = jest.fn(async (path: RequestInfo | URL) => ({ ok: true, status: 200,
+    json: async () => path === '/api/session' ? { ok: true } : path === '/api/tasks' ? { tasks } : { questions },
+  } as Response));
+  globalThis.fetch = fetcher;
+  return { fetcher, setTasks: (value: typeof tasks) => { tasks = value; },
+    setQuestions: (value: typeof questions) => { questions = value; } };
+}
+
+test('серверный вопрос и ссылка; pending исключён; встречи из обоих списков; нет записи в localStorage', async () => {
+  installApi();
+  localStorage.setItem('replica:demo:demo:followup:questions:v1', JSON.stringify({ q: 'closed' }));
+  const setItem = jest.spyOn(Storage.prototype, 'setItem');
+  const user = userEvent.setup();
+  render(<Screen mode="stand" />);
+  expect(await screen.findByText('Вопрос со стенда')).toBeVisible();
+  expect(screen.queryByText('Поручение со стенда')).not.toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'К исходной реплике' })).toHaveAttribute('href', '/?runId=run-2&segmentId=s3');
+  expect(screen.getByRole('option', { name: 'meeting-1' })).toBeInTheDocument();
+  expect(screen.getByRole('option', { name: 'meeting-2' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Закрыть/ })).not.toBeInTheDocument();
+  expect(screen.queryByText('Демонстрационный тариф')).not.toBeInTheDocument();
+  expect(setItem).not.toHaveBeenCalled();
+  await user.selectOptions(screen.getByLabelText('Область сводки'), 'meeting-1');
+  expect(screen.queryByText('Вопрос со стенда')).not.toBeInTheDocument();
+});
+
+test('обновление: новый вопрос, принятие поручения, done; сессия вызывается один раз', async () => {
+  const api = installApi();
+  api.setQuestions([]);
+  const user = userEvent.setup();
+  render(<Screen mode="stand" />);
+  await screen.findByRole('button', { name: 'Обновить сводку' });
+  api.setQuestions([question]);
+  api.setTasks([{ ...task, assignmentState: 'accepted' }]);
+  await user.click(screen.getByRole('button', { name: 'Обновить сводку' }));
+  expect(await screen.findByText('Вопрос со стенда')).toBeVisible();
+  expect(screen.getByText('Поручение со стенда')).toBeVisible();
+  api.setTasks([{ ...task, assignmentState: 'accepted', status: 'done' }]);
+  await user.click(screen.getByRole('button', { name: 'Обновить сводку' }));
+  await screen.findByRole('button', { name: 'Обновить сводку' });
+  expect(screen.queryByText('Поручение со стенда')).not.toBeInTheDocument();
+  expect(api.fetcher.mock.calls.filter(([path]) => path === '/api/session')).toHaveLength(1);
+});
+
+test('ошибка загрузки видна; повтор восстанавливает экран без демоданных', async () => {
+  const api = installApi();
+  api.fetcher.mockRejectedValueOnce(new Error('Нет соединения'));
+  const user = userEvent.setup();
+  render(<Screen mode="stand" />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Нет соединения');
+  expect(screen.queryByText('Отправить смету')).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
+  expect(await screen.findByText('Вопрос со стенда')).toBeVisible();
+});
+
+test('пустые списки дают нулевую сводку и только общий фильтр', async () => {
+  const api = installApi(); api.setTasks([]); api.setQuestions([]);
+  render(<Screen mode="stand" />);
+  await screen.findByRole('button', { name: 'Обновить сводку' });
+  expect(screen.getAllByRole('option')).toHaveLength(1);
+  expect(screen.getByText('Открытых вопросов в выбранной области нет.')).toBeVisible();
+  expect(screen.getAllByText('0')).toHaveLength(3);
+});
+
+test('деморежим не вызывает API', async () => {
+  const api = installApi();
+  render(<Screen />);
+  await waitFor(() => expect(screen.getByText('Отправить смету')).toBeVisible());
+  expect(api.fetcher).not.toHaveBeenCalled();
+});

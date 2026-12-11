@@ -1,6 +1,8 @@
 export type Task = {
   id: string;
   meetingId: string;
+  runId?: string;
+  segmentId?: string;
   title: string;
   assignee: string;
   dueDate: string;
@@ -11,6 +13,8 @@ export type Task = {
 export type Question = {
   id: string;
   meetingId: string;
+  runId?: string;
+  segmentId?: string;
   text: string;
   status: string;
 };
@@ -26,7 +30,8 @@ export function getFollowup(
   const lastDay = end.toISOString().slice(0, 10);
 
   const active = tasks.filter(
-    (task) => task.assignmentState === 'accepted'
+    (task) => /^\d{4}-\d{2}-\d{2}$/.test(task.dueDate)
+      && task.assignmentState === 'accepted'
       && (task.status === 'todo' || task.status === 'in_progress'),
   );
 

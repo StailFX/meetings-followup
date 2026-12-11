@@ -1,2 +1,3 @@
 import { mount } from './entry'
-mount(document.getElementById('app')!, { basePath: '/' })
+const mode = new URLSearchParams(window.location.search).get('mode') === 'stand' ? 'stand' : 'demo'
+mount(document.getElementById('app')!, { basePath: '/', mode })
