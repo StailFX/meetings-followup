@@ -811,11 +811,12 @@ function FollowupView({
                     </QuotaLine>
                     <ProgressBar
                       className="rf-quota-progress"
-                      hideLabel
+                      label="Использовано"
+                      valueText={`${access.used} из ${access.limit} · ${Math.round(100 * access.used / Math.max(1, access.limit))}%`}
                       aria-label="Использованные разборы"
                       value={access.used}
                       max={access.limit}
-                      height={12}
+                      height={14}
                       tone="auto"
                     />
                     {canManagePlan && (

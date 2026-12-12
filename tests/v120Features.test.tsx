@@ -65,6 +65,8 @@ describe('Live monetization usage quota', () => {
     const progress = screen.getByRole('progressbar', { name: 'Использованные разборы' });
     expect(progress).toHaveAttribute('aria-valuenow', '3');
     expect(progress).toHaveAttribute('aria-valuemax', '30');
+    expect(progress).toHaveAttribute('aria-valuetext', '3 из 30 · 10%');
+    expect(progress).toHaveStyle({ height: '14px' });
 
     // Override чекбоксом «Показать исчерпанный лимит»
     await user.click(screen.getByRole('checkbox', { name: 'Показать исчерпанный лимит' }));
