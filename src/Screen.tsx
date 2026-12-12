@@ -1,3 +1,4 @@
+import { ActionPill, Button, Checkbox, Disclosure, ProgressBar, Select, Skeleton } from '@replica/ui';
 import { Global } from '@emotion/react';
 import {
   useCallback,
@@ -23,16 +24,12 @@ import {
   type Task,
 } from './followup';
 import {
-  ActionButton,
-  ActionLink,
   Badge,
   BrandLink,
   BrandMark,
-  ClosedDetails,
   ColumnsGrid,
   ColumnStack,
   ContentWrap,
-  ControlField,
   ControlHint,
   ControlPanel,
   DemoNote,
@@ -49,13 +46,10 @@ import {
   KpiGrid,
   MetaText,
   ModeBadge,
-  ProgressFill,
-  ProgressTrack,
   QuestionItem,
   QuestionMeetingText,
   QuotaLine,
   QuotaMessage,
-  QuotaToggle,
   ScreenHeader,
   ScreenTitle,
   SectionCard,
@@ -70,7 +64,6 @@ import {
   SrOnly,
   StandaloneNav,
   StatusPill,
-  StyledSelect,
   Subtitle,
   TariffCard,
   TariffPrice,
@@ -121,6 +114,8 @@ export type FollowupServices = {
 };
 
 export type FollowupContext = {
+  auth?: { role: 'owner' | 'lead' | 'member' | 'viewer'; user?: unknown; permissions?: unknown };
+  onUnauthorized?: () => void;
   basePath?: string;
   asOfDate?: string;
   navigate?: (path: string) => void;
@@ -136,6 +131,10 @@ export type FollowupContext = {
     monetization?: boolean;
   };
 };
+
+function isUnauthorized(error: unknown) {
+  return typeof error === 'object' && error !== null && 'status' in error && error.status === 401;
+}
 
 const STORAGE_KEY = `replica:demo:${demoData.teamId}:followup:questions:v1`;
 const formatDate = (date?: string | null) =>
@@ -208,9 +207,9 @@ function NavLink({
     );
   }
   return (
-    <ActionLink href={href} onClick={onClick}>
+    <ActionPill href={href} onClick={onClick}>
       {children}
-    </ActionLink>
+    </ActionPill>
   );
 }
 
@@ -318,10 +317,10 @@ function SourceLink({
       );
     }
     const href = sourceHref(record, { basePath: context?.basePath });
-    return href ? <ActionLink href={href}>К цитате ↗</ActionLink> : null;
+    return href ? <ActionPill href={href}>К цитате ↗</ActionPill> : null;
   }
   const legacyHref = sourceHref(record);
-  return legacyHref ? <ActionLink href={legacyHref}>К исходной реплике</ActionLink> : null;
+  return legacyHref ? <ActionPill href={legacyHref}>К исходной реплике</ActionPill> : null;
 }
 
 function TaskList({
@@ -355,7 +354,7 @@ function TaskList({
             <ItemFoot>
               <StatusPill>{task.status === 'in_progress' ? 'В работе' : 'К работе'}</StatusPill>
               {boardHref ? (
-                <ActionLink href={boardHref}>Карточка на доске</ActionLink>
+                <ActionPill href={boardHref}>Карточка на доске</ActionPill>
               ) : (
                 <NavLink path={taskPath(task.id)} context={context}>
                   Карточка на доске
@@ -391,7 +390,10 @@ function FollowupView({
 }: FollowupViewProps) {
   const dispatch = useFollowupDispatch();
   const services = context?.services;
+  const onUnauthorized = context?.onUnauthorized;
   const sandbox = Boolean(context?.sandbox);
+  const canManagePlan = !context?.auth || context.auth.role === 'owner';
+  const canEditQuestions = canManagePlan || context?.auth?.role === 'lead';
   const live = Boolean(services) || isStand;
 
   const plan = useFollowupSelector(selectPlanId);
@@ -431,7 +433,10 @@ function FollowupView({
       const [loadedTasks, loadedQuestions, loadedMeetings] = await Promise.all([
         services.listTasks(),
         services.listQuestions(),
-        services.listMeetings ? services.listMeetings().catch(() => []) : Promise.resolve([]),
+        services.listMeetings ? services.listMeetings().catch((error: unknown) => {
+          if (isUnauthorized(error)) throw error;
+          return [];
+        }) : Promise.resolve([]),
       ]);
       if (loadSeq.current !== seq) return;
       setTasks(loadedTasks);
@@ -451,6 +456,11 @@ function FollowupView({
       dispatch(clearError());
     } catch (error) {
       if (loadSeq.current === seq) {
+        if (isUnauthorized(error)) {
+          onUnauthorized?.();
+          dispatch(setError('Сессия истекла. Войдите снова.'));
+          return;
+        }
         dispatch(
           setError(
             error instanceof Error ? error.message : 'Не удалось загрузить данные сводки.',
@@ -460,7 +470,7 @@ function FollowupView({
     } finally {
       if (loadSeq.current === seq) setLoading(false);
     }
-  }, [dispatch, explicitUsedRunsCount, services]);
+  }, [dispatch, explicitUsedRunsCount, services, onUnauthorized]);
 
   useEffect(() => {
     if (!services) return;
@@ -526,11 +536,13 @@ function FollowupView({
   const closedQuestions = scopedQuestions.filter((question) => question.status === 'closed');
 
   const canToggleQuestion = (question: Question) => {
+    if (!canEditQuestions) return false;
     if (!isStand) return true;
     return Boolean(onStandQuestionStatus && typeof question.revision === 'number');
   };
 
   async function changeQuestionStatus(question: Question, status: QuestionStatus) {
+    if (!canToggleQuestion(question)) return;
     if (!live) {
       setQuestions((current) =>
         current.map((item) => (item.id === question.id ? { ...item, status } : item)),
@@ -551,6 +563,11 @@ function FollowupView({
       setQuestions((current) => current.map((item) => (item.id === updated.id ? updated : item)));
       onStandQuestionUpdated?.(updated);
     } catch (error) {
+      if (services && isUnauthorized(error)) {
+        onUnauthorized?.();
+        dispatch(setError('Сессия истекла. Войдите снова.'));
+        return;
+      }
       dispatch(
         setError(error instanceof Error ? error.message : 'Не удалось обновить статус вопроса.'),
       );
@@ -580,9 +597,6 @@ function FollowupView({
         : `Тестовые данные · ${timeZone} · Статусы вопросов сохраняются в этом браузере для этого адреса. После обновления тариф возвращается к Team, область — ко всем встречам.`;
 
   const effectivePlan: DemoPlan = !monetizationEnabled || isStand ? 'team' : plan;
-  const progressPercent =
-    access.limit > 0 ? Math.min(100, Math.round((access.used / access.limit) * 100)) : 0;
-
   return (
     <FollowupRoot
       as={context?.embedded ? 'section' : 'main'}
@@ -608,57 +622,46 @@ function FollowupView({
           <WarningBanner role="alert">
             {storageWarning}
             {services && (
-              <ActionButton
+              <Button
                 type="button"
                 className="rf-button"
-                $variant="secondary"
+                variant="secondary"
                 onClick={() => void reloadLive()}
               >
                 Повторить
-              </ActionButton>
+              </Button>
             )}
           </WarningBanner>
         )}
         <ControlPanel>
-          {monetizationEnabled && !isStand && (
-            <ControlField>
-              Тариф
-              <StyledSelect
-                value={plan}
-                onChange={(event) => dispatch(setPlanId(event.target.value as DemoPlan))}
-              >
-                <option value="free">Free</option>
-                <option value="team">Team</option>
-              </StyledSelect>
-            </ControlField>
+          {monetizationEnabled && !isStand && canManagePlan && (
+            <Select<DemoPlan>
+              label="Тариф"
+              value={plan}
+              onChange={(value) => dispatch(setPlanId(value))}
+              options={[{ value: 'free', label: 'Free' }, { value: 'team', label: 'Team' }]}
+            />
           )}
-          <ControlField>
-            Область сводки
-            <StyledSelect
-              value={effectiveSelection}
-              onChange={(event) => dispatch(selectMeetingScope(event.target.value))}
-              disabled={!access.teamOverview && meetings.length === 0}
-            >
-              {access.teamOverview && <option value="all">Все встречи команды</option>}
-              {!access.teamOverview && meetings.length === 0 && (
-                <option value="">Нет встреч</option>
-              )}
-              {meetings.map((meeting) => (
-                <option key={meeting.id} value={meeting.id}>
-                  {meeting.title}
-                </option>
-              ))}
-            </StyledSelect>
-          </ControlField>
+          <Select
+            label="Область сводки"
+            value={effectiveSelection}
+            onChange={(value) => dispatch(selectMeetingScope(value))}
+            disabled={!access.teamOverview && meetings.length === 0}
+            options={[
+              ...(access.teamOverview ? [{ value: 'all', label: 'Все встречи команды' }] : []),
+              ...(!access.teamOverview && !meetings.length ? [{ value: '', label: 'Нет встреч' }] : []),
+              ...meetings.map(({ id, title }) => ({ value: id, label: title })),
+            ]}
+          />
           {isStand && onRefresh ? (
-            <ActionButton
+            <Button
               type="button"
               className="rf-button"
-              $variant="secondary"
+              variant="secondary"
               onClick={onRefresh}
             >
               Обновить сводку
-            </ActionButton>
+            </Button>
           ) : monetizationEnabled ? (
             <ControlHint>
               {access.teamOverview
@@ -737,7 +740,7 @@ function FollowupView({
                         </QuestionMeetingText>
                         <ItemFoot>
                           {canToggleQuestion(question) && (
-                            <ActionButton
+                            <Button
                               type="button"
                               className="rf-button"
                               disabled={busyQuestionId === question.id}
@@ -745,10 +748,10 @@ function FollowupView({
                               onClick={() => void changeQuestionStatus(question, 'closed')}
                             >
                               Закрыть
-                            </ActionButton>
+                            </Button>
                           )}
                           <SourceLink record={question} context={context} />
-                          {context?.navigate && (
+                          {canEditQuestions && context?.navigate && (
                             <NavLink path="/agendas/new" context={context}>
                               В повестку
                             </NavLink>
@@ -758,8 +761,7 @@ function FollowupView({
                     ))}
                   </ItemList>
                   {closedQuestions.length > 0 && (
-                    <ClosedDetails>
-                      <summary>Закрытые вопросы ({closedQuestions.length})</summary>
+                    <Disclosure summary={`Закрытые вопросы (${closedQuestions.length})`}>
                       <ItemList>
                         {closedQuestions.map((question) => (
                           <QuestionItem key={question.id}>
@@ -773,23 +775,23 @@ function FollowupView({
                             </QuestionMeetingText>
                             <ItemFoot>
                               {canToggleQuestion(question) && (
-                                <ActionButton
+                                <Button
                                   type="button"
                                   className="rf-button"
-                                  $variant="secondary"
+                                  variant="secondary"
                                   disabled={busyQuestionId === question.id}
                                   aria-label={`Открыть снова вопрос: ${question.text}`}
                                   onClick={() => void changeQuestionStatus(question, 'open')}
                                 >
                                   Открыть снова
-                                </ActionButton>
+                                </Button>
                               )}
                               <SourceLink record={question} context={context} />
                             </ItemFoot>
                           </QuestionItem>
                         ))}
                       </ItemList>
-                    </ClosedDetails>
+                    </Disclosure>
                   )}
                 </SectionCard>
                 {monetizationEnabled && (
@@ -807,26 +809,22 @@ function FollowupView({
                     <QuotaLine aria-live="polite">
                       Осталось разборов: <strong>{access.remaining}</strong> из {access.limit}
                     </QuotaLine>
-                    <ProgressTrack
-                      role="progressbar"
+                    <ProgressBar
+                      className="rf-quota-progress"
+                      hideLabel
                       aria-label="Использованные разборы"
-                      aria-valuenow={access.used}
-                      aria-valuemin={0}
-                      aria-valuemax={access.limit}
-                    >
-                      <ProgressFill
-                        $full={access.remaining === 0}
-                        style={{ width: `${progressPercent}%` }}
-                      />
-                    </ProgressTrack>
-                    <QuotaToggle>
-                      <input
-                        type="checkbox"
+                      value={access.used}
+                      max={access.limit}
+                      height={12}
+                      tone="auto"
+                    />
+                    {canManagePlan && (
+                      <Checkbox
+                        label="Показать исчерпанный лимит"
                         checked={exhausted}
-                        onChange={(event) => dispatch(setSimulateExhausted(event.target.checked))}
+                        onChange={(checked) => dispatch(setSimulateExhausted(checked))}
                       />
-                      Показать исчерпанный лимит
-                    </QuotaToggle>
+                    )}
                     {access.remaining === 0 && (
                       <QuotaMessage role="status">
                         Лимит разборов исчерпан. Просмотр материалов и работа с вопросами остаются
@@ -855,9 +853,15 @@ function StandScreen({
 }) {
   const dispatch = useFollowupDispatch();
   const { getState } = useStore<RootState>();
+  const hostSession = Boolean(context?.auth);
   const client = useMemo(
-    () => createStandClient({ includeRuns: true, apiBaseUrl: context?.apiBaseUrl }),
-    [context?.apiBaseUrl],
+    () => createStandClient({
+      includeRuns: true,
+      apiBaseUrl: context?.apiBaseUrl,
+      hostSession,
+      onUnauthorized: context?.onUnauthorized,
+    }),
+    [context?.apiBaseUrl, context?.onUnauthorized, hostSession],
   );
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState<
@@ -938,17 +942,24 @@ function StandScreen({
           <div>
             <Eyebrow>Реплика / Контроль поручений</Eyebrow>
             <ScreenTitle>Сводка команды</ScreenTitle>
+            <Subtitle><Skeleton height={21} width="100%" /></Subtitle>
           </div>
           <ModeBadge $tone="team">{context?.badgeLabel ?? 'Команда'}</ModeBadge>
         </ScreenHeader>
         {state.kind === 'loading' ? (
-          <FollowupSkeleton />
+          <>
+            <ControlPanel aria-hidden="true">
+              <Skeleton height={68} />
+              <Skeleton height={44} />
+            </ControlPanel>
+            <FollowupSkeleton />
+          </>
         ) : (
           <ErrorCard>
             <p role="alert">{state.message}</p>
-            <ActionButton className="rf-button" type="button" onClick={refresh}>
+            <Button className="rf-button" type="button" onClick={refresh}>
               Повторить загрузку
-            </ActionButton>
+            </Button>
           </ErrorCard>
         )}
       </ContentWrap>
