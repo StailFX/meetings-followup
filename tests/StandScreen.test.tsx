@@ -57,6 +57,39 @@ test('обновление: новый вопрос, принятие поруч
   expect(api.fetcher.mock.calls.filter(([path]) => path === '/api/session')).toHaveLength(1);
 });
 
+test('обновление сохраняет выбранную встречу и показывает свежие данные', async () => {
+  const api = installApi();
+  const user = userEvent.setup();
+  render(<Screen mode="stand" />);
+
+  await user.selectOptions(await screen.findByLabelText('Область сводки'), 'meeting-1');
+  api.setTasks([{ ...task, assignmentState: 'accepted' }]);
+  await user.click(screen.getByRole('button', { name: 'Обновить сводку' }));
+
+  expect(await screen.findByLabelText('Область сводки')).toHaveValue('meeting-1');
+  expect(screen.getByText('Поручение со стенда')).toBeVisible();
+  expect(screen.queryByText('Вопрос со стенда')).not.toBeInTheDocument();
+});
+
+test('обновление очищает выбор, если встреча исчезла, и не восстанавливает его автоматически', async () => {
+  const api = installApi();
+  const user = userEvent.setup();
+  render(<Screen mode="stand" />);
+
+  await user.selectOptions(await screen.findByLabelText('Область сводки'), 'meeting-1');
+  api.setTasks([]);
+  await user.click(screen.getByRole('button', { name: 'Обновить сводку' }));
+
+  expect(await screen.findByLabelText('Область сводки')).toHaveValue('all');
+  expect(screen.getByText('Вопрос со стенда')).toBeVisible();
+
+  api.setTasks([task]);
+  await user.click(screen.getByRole('button', { name: 'Обновить сводку' }));
+
+  await screen.findByRole('option', { name: 'meeting-1' });
+  expect(screen.getByLabelText('Область сводки')).toHaveValue('all');
+});
+
 test('ошибка загрузки видна; повтор восстанавливает экран без демоданных', async () => {
   const api = installApi();
   api.fetcher.mockRejectedValueOnce(new Error('Нет соединения'));

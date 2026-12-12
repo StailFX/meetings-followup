@@ -8,7 +8,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react';
-import { Provider } from 'react-redux';
+import { Provider, useStore } from 'react-redux';
 import demoData from '../fixtures/team_board_sample.json';
 import { selectMeetingItems, type DemoPlan } from './demoPlan';
 import {
@@ -106,6 +106,7 @@ import {
   setPlanId,
   setSimulateExhausted,
   setUsedRunsCount,
+  type RootState,
   useFollowupDispatch,
   useFollowupSelector,
 } from './store';
@@ -853,6 +854,7 @@ function StandScreen({
   explicitUsedRunsCount?: number;
 }) {
   const dispatch = useFollowupDispatch();
+  const { getState } = useStore<RootState>();
   const client = useMemo(
     () => createStandClient({ includeRuns: true, apiBaseUrl: context?.apiBaseUrl }),
     [context?.apiBaseUrl],
@@ -869,6 +871,10 @@ function StandScreen({
       .load(controller.signal)
       .then((data) => {
         if (!controller.signal.aborted) {
+          const selection = selectMeetingSelectionValue(getState());
+          if (selection !== 'all' && !data.meetings.some(({ id }) => id === selection)) {
+            dispatch(selectMeetingScope('all'));
+          }
           if (explicitUsedRunsCount === undefined) {
             dispatch(setUsedRunsCount(data.usedRunsCount));
           }
@@ -884,12 +890,9 @@ function StandScreen({
         }
       });
     return () => controller.abort();
-  }, [client, dispatch, explicitUsedRunsCount, revision]);
+  }, [client, dispatch, explicitUsedRunsCount, getState, revision]);
 
-  const refresh = () => {
-    dispatch(selectMeetingScope('all'));
-    setRevision((value) => value + 1);
-  };
+  const refresh = () => setRevision((value) => value + 1);
   const onStandQuestionUpdated = (updated: Question) => {
     setState((current) =>
       current.kind === 'ready'
