@@ -107,7 +107,7 @@ test('в живом режиме с пустыми встречами Free не 
     setQuestionStatus: jest.fn(),
   };
   const { unmount } = render(<Screen context={{ basePath: '/', navigate, services: emptyServices, asOfDate: '2026-12-11' }} />);
-  await screen.findByText('Поручений на эти даты нет.', {}, { timeout: 2000 }).catch(() => {});
+  expect(await screen.findAllByText('Поручений на эти даты нет.')).toHaveLength(2);
   await user.click(await screen.findByRole('button', { name: 'Free' }));
   expect(screen.getByRole('button', { name: 'Free' })).toHaveAttribute('aria-pressed', 'true');
   expect(counters()).toEqual(['0', '0', '0']);
@@ -184,7 +184,8 @@ test('режим песочницы показывает бейдж «Песоч
 
   render(<Screen context={{ basePath: '/', services: sandboxServices }} />);
   expect(await screen.findByText('Команда')).toBeVisible();
-  expect(screen.getByText('Общее пространство команды · изменения обновляются автоматически.')).toBeVisible();
+  expect(screen.queryByText(/Общее пространство команды/)).not.toBeInTheDocument();
+  expect(await screen.findByText(/не оформляет подписку/)).toBeVisible();
   expect(screen.queryByText(/Пилотный режим/)).not.toBeInTheDocument();
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   expect(document.querySelectorAll('main')).toHaveLength(1);
