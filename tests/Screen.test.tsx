@@ -269,7 +269,7 @@ test('показатели ведут к разделам, недельный ф
   for (const [label, heading] of [
     [/Просрочено/, 'Просрочено'],
     [/Открытые вопросы/, 'Вопросы встреч'],
-    [/Ближайшие 7 дней/, 'Ближайшие сроки'],
+    [/Ближайшие 7\u00a0дней/, 'Ближайшие сроки'],
   ] as const) {
     const button = screen.getByRole('button', { name: label });
     expect(button.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');

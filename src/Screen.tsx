@@ -592,6 +592,7 @@ function FollowupView({
       ? null
       : `Тестовые данные · ${timeZone} · Статусы вопросов сохраняются в этом браузере для этого адреса. После обновления тариф возвращается к Team, область — ко всем встречам.`;
 
+  const showPlanChooser = monetizationEnabled && !isStand && canManagePlan;
   const effectivePlan: DemoPlan = !monetizationEnabled || isStand ? 'team' : plan;
   return (
     <FollowupRoot
@@ -600,7 +601,7 @@ function FollowupView({
       className={`rf-screen${context?.embedded ? ' rf-embedded' : ''}`}
       aria-label="Сводка поручений и вопросов"
     >
-      <Global styles={followupGlobalStyles} />
+      <Global styles={followupGlobalStyles(context?.embedded)} />
       <ContentWrap $embedded={Boolean(context?.embedded)}>
         <StandaloneTopBar context={context} />
         <ScreenHeader>
@@ -630,7 +631,7 @@ function FollowupView({
           </WarningBanner>
         )}
         <ControlPanel>
-          {monetizationEnabled && !isStand && canManagePlan && (
+          {showPlanChooser && (
             <PlanChooser role="group" aria-label="Тариф">
               Тариф
               <div>
@@ -652,7 +653,7 @@ function FollowupView({
               </div>
             </PlanChooser>
           )}
-          <ScopeField>
+          <ScopeField data-full-width={!showPlanChooser && !(isStand && onRefresh)}>
             <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18">
               <path d="M3 7l9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4" />
             </svg>
@@ -975,7 +976,7 @@ function StandScreen({
       className={`rf-screen${context?.embedded ? ' rf-embedded' : ''}`}
       aria-label="Сводка поручений и вопросов"
     >
-      <Global styles={followupGlobalStyles} />
+      <Global styles={followupGlobalStyles(context?.embedded)} />
       <ContentWrap $embedded={Boolean(context?.embedded)}>
         <StandaloneTopBar context={context} />
         <ScreenHeader>
