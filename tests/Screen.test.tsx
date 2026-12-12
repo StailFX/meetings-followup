@@ -9,7 +9,7 @@ function counters() {
 }
 
 test('Team показывает общий обзор и остаток 30 разборов', () => {
-  render(<Screen />);
+  render(<Screen usedRunsCount={0} />);
   expect(screen.getByRole('heading', { name: 'Сводка команды' })).toBeVisible();
   expect(counters()).toEqual(['1', '2', '1']);
   expect(screen.getByText('Отправить смету')).toBeVisible();
@@ -19,9 +19,9 @@ test('Team показывает общий обзор и остаток 30 ра�
 
 test('Free исключает общий обзор и показывает только выбранную встречу', async () => {
   const user = userEvent.setup();
-  render(<Screen />);
-  await user.click(await screen.findByRole('combobox', { name: 'Тариф' }));
-  await user.click(screen.getByRole('option', { name: 'Free' }));
+  render(<Screen usedRunsCount={0} />);
+  await user.click(await screen.findByRole('button', { name: 'Free' }));
+  expect(screen.getByRole('button', { name: 'Free' })).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByRole('heading', { name: 'Сводка встречи' })).toBeVisible();
   await user.click(await screen.findByRole('combobox', { name: 'Область сводки' }));
   expect(screen.queryByRole('option', { name: 'Все встречи команды' })).not.toBeInTheDocument();
@@ -35,8 +35,8 @@ test('Free исключает общий обзор и показывает то
   await user.click(screen.getByRole('option', { name: 'Запуск' }));
   expect(counters()).toEqual(['0', '1', '0']);
   expect(screen.getByText('Согласовать запуск')).toBeVisible();
-  await user.click(await screen.findByRole('combobox', { name: 'Тариф' }));
-  await user.click(screen.getByRole('option', { name: 'Team' }));
+  await user.click(await screen.findByRole('button', { name: 'Team' }));
+  expect(screen.getByRole('button', { name: 'Team' })).toHaveAttribute('aria-pressed', 'true');
   await user.click(await screen.findByRole('combobox', { name: 'Область сводки' }));
   await user.click(screen.getByRole('option', { name: 'Все встречи команды' }));
   expect(counters()).toEqual(['1', '2', '1']);
@@ -44,10 +44,10 @@ test('Free исключает общий обзор и показывает то
 
 test('при нулевом лимите можно читать данные и закрывать/открывать вопрос', async () => {
   const user = userEvent.setup();
-  render(<Screen />);
-  await user.click(await screen.findByRole('combobox', { name: 'Тариф' }));
-  await user.click(screen.getByRole('option', { name: 'Free' }));
-  await user.click(screen.getByRole('checkbox', { name: 'Показать исчерпанный лимит' }));
+  render(<Screen usedRunsCount={3} />);
+  await user.click(await screen.findByRole('button', { name: 'Free' }));
+  expect(screen.getByRole('button', { name: 'Free' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   expect(screen.getByText(/Осталось разборов:/)).toHaveTextContent('0 из 3');
   expect(screen.getByText('Отправить смету')).toBeVisible();
   await user.click(screen.getByRole('button', { name: `Закрыть вопрос: ${question}` }));
@@ -107,9 +107,9 @@ test('в живом режиме с пустыми встречами Free не 
     setQuestionStatus: jest.fn(),
   };
   const { unmount } = render(<Screen context={{ basePath: '/', navigate, services: emptyServices, asOfDate: '2026-12-11' }} />);
-  await screen.findByText('Поручений на эти даты нет.', {}, { timeout: 2000 }).catch(() => {});
-  await user.click(await screen.findByRole('combobox', { name: 'Тариф' }));
-  await user.click(screen.getByRole('option', { name: 'Free' }));
+  expect(await screen.findAllByText('Поручений на эти даты нет.')).toHaveLength(2);
+  await user.click(await screen.findByRole('button', { name: 'Free' }));
+  expect(screen.getByRole('button', { name: 'Free' })).toHaveAttribute('aria-pressed', 'true');
   expect(counters()).toEqual(['0', '0', '0']);
   unmount();
 
@@ -184,8 +184,10 @@ test('режим песочницы показывает бейдж «Песоч
 
   render(<Screen context={{ basePath: '/', services: sandboxServices }} />);
   expect(await screen.findByText('Команда')).toBeVisible();
-  expect(screen.getByText('Общее пространство команды · изменения обновляются автоматически.')).toBeVisible();
-  expect(screen.getByText('Пилотный режим · оплата пока не подключена.')).toBeVisible();
+  expect(screen.queryByText(/Общее пространство команды/)).not.toBeInTheDocument();
+  expect(await screen.findByText(/не оформляет подписку/)).toBeVisible();
+  expect(screen.queryByText(/Пилотный режим/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   expect(document.querySelectorAll('main')).toHaveLength(1);
   expect(screen.getByRole('navigation', { name: 'Навигация Реплики' })).toBeVisible();
 });
@@ -243,8 +245,8 @@ test.each(['owner', 'lead', 'member', 'viewer'] as const)('права роли %
   const editable = role === 'owner' || role === 'lead';
   expect(screen.queryAllByRole('button', { name: /Закрыть вопрос/ })).toHaveLength(editable ? 1 : 0);
   expect(screen.queryAllByRole('link', { name: 'В повестку' })).toHaveLength(editable ? 1 : 0);
-  expect(screen.queryAllByRole('combobox', { name: 'Тариф' })).toHaveLength(role === 'owner' ? 1 : 0);
-  expect(screen.queryAllByRole('checkbox')).toHaveLength(role === 'owner' ? 1 : 0);
+  expect(screen.queryAllByRole('group', { name: 'Тариф' })).toHaveLength(role === 'owner' ? 1 : 0);
+  expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
   expect(screen.getByRole('combobox', { name: 'Область сводки' })).toBeVisible();
 });
 
@@ -259,4 +261,40 @@ test('401 от сервиса встреч передаётся хосту да�
   render(<Screen context={{ services, onUnauthorized, auth: { role: 'viewer' } }} />);
   expect(await screen.findByRole('alert')).toHaveTextContent('Сессия истекла');
   expect(onUnauthorized).toHaveBeenCalledTimes(1);
+});
+
+test('показатели ведут к разделам, недельный фильтр меняет только ближайшие сроки', async () => {
+  const user = userEvent.setup();
+  render(<Screen />);
+  for (const [label, heading] of [
+    [/Просрочено/, 'Просрочено'],
+    [/Открытые вопросы/, 'Вопросы встреч'],
+    [/Ближайшие 7 дней/, 'Ближайшие сроки'],
+  ] as const) {
+    const button = screen.getByRole('button', { name: label });
+    expect(button.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    await user.click(button);
+    expect(screen.getByRole('region', { name: heading })).toHaveFocus();
+  }
+  expect(screen.getAllByRole('button', { name: /декабря 2026/ })).toHaveLength(7);
+  const day = screen.getByRole('button', { name: /17 декабря 2026/ });
+  await user.click(day);
+  expect(day).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.queryByText('Отправить смету')).not.toBeInTheDocument();
+  expect(screen.getByText('Согласовать запуск')).toBeVisible();
+  expect(screen.getByText('Проверить договор')).toBeVisible();
+  expect(counters()).toEqual(['1', '2', '1']);
+  await user.click(screen.getByRole('button', { name: 'Все дни' }));
+  expect(screen.getByText('Отправить смету')).toBeVisible();
+  await user.click(day);
+  await user.click(screen.getByRole('button', { name: 'Free' }));
+  expect(screen.getByRole('button', { name: 'Все дни' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByText('Отправить смету')).toBeVisible();
+});
+
+test('неделя учитывает календарную дату команды на границе года', () => {
+  render(<Screen context={{ basePath: '/', asOfDate: '2026-12-29' }} />);
+  expect(screen.getByRole('button', { name: /29 декабря 2026/ })).toBeVisible();
+  expect(screen.getByRole('button', { name: /4 января 2027/ })).toBeVisible();
+  expect(screen.queryByRole('button', { name: /5 января 2027/ })).not.toBeInTheDocument();
 });

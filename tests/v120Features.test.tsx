@@ -46,7 +46,7 @@ describe('Monetization feature flag', () => {
 });
 
 describe('Live monetization usage quota', () => {
-  test('встроенный режим считает использованные разборы из services.listMeetings() и поддерживает override исчерпанного лимита', async () => {
+  test('расход приходит только от хоста и обновляется независимо от числа встреч', async () => {
     const user = userEvent.setup();
     const liveServices = {
       listMeetings: jest.fn().mockResolvedValue([
@@ -59,31 +59,32 @@ describe('Live monetization usage quota', () => {
       setQuestionStatus: jest.fn(),
     };
 
-    render(<Screen context={{ basePath: '/', services: liveServices, embedded: true }} />);
-
-    expect(await screen.findByText(/Осталось разборов:/)).toHaveTextContent('27 из 30');
+    const context = { basePath: '/', services: liveServices, embedded: true };
+    const { rerender } = render(<Screen context={context} />);
+    expect(await screen.findByText('Командный тариф')).toBeVisible();
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Осталось разборов:/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    rerender(<Screen context={context} usedRunsCount={3} />);
+    expect(screen.getByText(/Осталось разборов:/)).toHaveTextContent('27 из 30');
     const progress = screen.getByRole('progressbar', { name: 'Использованные разборы' });
     expect(progress).toHaveAttribute('aria-valuenow', '3');
     expect(progress).toHaveAttribute('aria-valuemax', '30');
     expect(progress).toHaveAttribute('aria-valuetext', '3 из 30 · 10%');
     expect(progress).toHaveStyle({ height: '14px' });
 
-    // Override чекбоксом «Показать исчерпанный лимит»
-    await user.click(screen.getByRole('checkbox', { name: 'Показать исчерпанный лимит' }));
+    rerender(<Screen context={context} usedRunsCount={30} />);
     expect(screen.getByText(/Осталось разборов:/)).toHaveTextContent('0 из 30');
     expect(screen.getByRole('status')).toHaveTextContent('Лимит разборов исчерпан');
 
-    // Снятие override возвращает живой остаток 27 из 30
-    await user.click(screen.getByRole('checkbox', { name: 'Показать исчерпанный лимит' }));
+    rerender(<Screen context={context} usedRunsCount={3} />);
     expect(screen.getByText(/Осталось разборов:/)).toHaveTextContent('27 из 30');
 
-    // На Free при 3 встречах лимит 3 из 3 исчерпан
-    await user.click(await screen.findByRole('combobox', { name: 'Тариф' }));
-    await user.click(screen.getByRole('option', { name: 'Free' }));
+    await user.click(screen.getByRole('button', { name: 'Free' }));
     expect(screen.getByText(/Осталось разборов:/)).toHaveTextContent('0 из 3');
   });
 
-  test('стендовый режим читает количество разборов из /api/runs и деградирует к 0 при ошибке', async () => {
+  test('стенд не подменяет месячный расход общим числом встреч из /api/runs', async () => {
     globalThis.fetch = jest.fn(async (path: RequestInfo | URL) => {
       const url = String(path);
       if (url === '/api/session') return { ok: true, status: 200, json: async () => ({ ok: true }) } as Response;
@@ -105,7 +106,9 @@ describe('Live monetization usage quota', () => {
     });
 
     render(<Screen mode="stand" />);
-    expect(await screen.findByText(/Осталось разборов:/)).toHaveTextContent('27 из 30');
+    expect(await screen.findByText('Командный тариф')).toBeVisible();
+    expect(screen.queryByText(/Осталось разборов:/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   });
 });
 

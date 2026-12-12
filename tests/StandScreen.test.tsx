@@ -35,6 +35,8 @@ test('серверный вопрос и ссылка; pending исключён;
   expect(screen.getByRole('option', { name: 'meeting-2' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /Закрыть/ })).not.toBeInTheDocument();
   expect(screen.queryByText('Тариф')).not.toBeInTheDocument();
+  expect(screen.queryByText(/Данные стенда/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   expect(setItem).not.toHaveBeenCalled();
   await user.click(screen.getByRole('option', { name: 'meeting-1' }));
   expect(screen.queryByText('Вопрос со стенда')).not.toBeInTheDocument();

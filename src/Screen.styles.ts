@@ -347,7 +347,7 @@ export const ControlPanel = styled.div`
       display: grid;
       position: relative;
       z-index: 1;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: minmax(184px, 0.6fr) minmax(0, 1.4fr);
       align-items: end;
       gap: 8px 16px;
 
@@ -368,6 +368,121 @@ export const ControlPanel = styled.div`
       }
     `;
   }}
+`;
+
+const iconStroke = css`
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+  flex: none;
+`;
+
+const choice = css`
+  appearance: none;
+  cursor: pointer;
+  font: inherit;
+  color: #37564e;
+  border: 0;
+  background: transparent;
+  border-radius: 9px;
+  transition: background-color 160ms ease, color 160ms ease;
+  &:hover { background: #e2ece4; }
+  &[aria-pressed='true'] { background: #103f36; color: white; }
+  &:focus-visible { outline: 2px solid #185448; outline-offset: 2px; }
+`;
+
+export const PlanChooser = styled.div`
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  > div {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    background: #f0f5f0;
+    border-radius: 12px;
+    padding: 4px;
+    gap: 4px;
+  }
+  button {
+    ${choice}
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+    font-size: 14px;
+    height: 36px;
+    svg { ${iconStroke} }
+    &[aria-pressed='true'] svg { color: #d8f6a2; }
+  }
+`;
+
+export const ScopeField = styled.div`
+  position: relative;
+  min-width: 0;
+  > svg {
+    ${iconStroke}
+    pointer-events: none;
+    color: #185448;
+    position: absolute;
+    left: 14px;
+    bottom: 13px;
+    z-index: 1;
+  }
+  [role='combobox'] {
+    padding-left: 40px;
+    height: 44px;
+    border-radius: 12px;
+    background: #fafcf9;
+    > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    > svg { flex: none; }
+  }
+  [role='option'] { overflow-wrap: anywhere; }
+`;
+
+export const CalendarPanel = styled.div`
+  margin-bottom: 16px;
+  font-variant-numeric: tabular-nums;
+  > div:first-child {
+    display: flex;
+    gap: 8px;
+    justify-content: space-between;
+    align-items: center;
+    color: #526961;
+    font-size: 13px;
+    font-weight: 600;
+    margin-bottom: 12px;
+    button {
+      ${choice}
+      padding: 6px 12px;
+      flex: none;
+      &[aria-pressed='true'] { background: #d8f6a2; color: #103f36; }
+    }
+  }
+  > div:last-child {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 6px;
+    @container (max-width: 540px) { gap: 3px; }
+    button {
+      ${choice}
+      display: grid;
+      justify-items: center;
+      gap: 3px;
+      padding: 8px 0;
+      background: #f3f6f1;
+      font-size: 12px;
+      line-height: 16px;
+      text-transform: uppercase;
+      strong { font-size: 16px; line-height: 22px; }
+      i { width: 5px; height: 5px; border-radius: 50%; }
+      i[data-active='true'] { background: #298064; }
+      &[aria-pressed='true'] i[data-active='true'] { background: #d8f6a2; }
+    }
+  }
 `;
 
 export const ControlHint = styled.p`
@@ -400,14 +515,7 @@ export const KpiCard = styled('div', transientProps)<{
 }>`
   ${({ theme, $tone = 'default' }) => {
     const t = resolveTheme(theme);
-    const barColor =
-      $tone === 'danger'
-        ? t.coral
-        : $tone === 'pine'
-          ? t.pine
-          : $tone === 'warn'
-            ? t.amber
-            : '#d5dfd4';
+    const accent = { danger: '#ffe6df', pine: t.lime, warn: '#fff0cc', default: '#e8efe7' }[$tone];
     const valueColor =
       $tone === 'danger'
         ? '#b0372b'
@@ -418,72 +526,75 @@ export const KpiCard = styled('div', transientProps)<{
             : t.ink;
 
     return css`
-      position: relative;
-      overflow: hidden;
+      min-width: 0;
       background: ${t.surface};
       border: 1px solid ${t.line};
       border-radius: 16px;
-      padding: 20px var(--rf-panel-inset);
-      min-width: 0;
       box-shadow: ${t.shadows.sm};
-      transition: border-color 180ms ease;
-
-      &::before {
-        content: '';
-        position: absolute;
-        top: 0;
-        left: 0;
-        right: 0;
-        height: 3px;
-        background: ${barColor};
-        transition: background-color 200ms ease;
+      transition: border-color 180ms ease, box-shadow 180ms ease;
+      &:hover { border-color: ${t.lineStrong}; box-shadow: ${t.shadows.hover}; }
+      &:not(:has(button)) { padding: 20px var(--rf-panel-inset); }
+      > button {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        height: 100%;
+        width: 100%;
+        align-items: stretch;
+        padding: 20px var(--rf-panel-inset);
+        cursor: pointer;
+        border: 0;
+        border-radius: inherit;
+        background: transparent;
+        font: inherit;
+        color: ${valueColor};
+        text-align: left;
+        &:focus-visible { outline: 2px solid ${t.pine}; outline-offset: 2px; }
       }
-
-      &:hover {
-        border-color: ${t.lineStrong};
+      span:first-child {
+        display: flex;
+        flex-wrap: wrap-reverse;
+        align-items: center;
+        justify-content: space-between;
+        gap: 4px;
       }
-
+      svg {
+        ${iconStroke}
+        box-sizing: content-box;
+        padding: 10px;
+        border-radius: 14px;
+        background: ${accent};
+        transition: transform 180ms ease;
+      }
+      @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+        button:hover svg { transform: translateY(-2px); }
+      }
       strong {
-        display: block;
         font-size: clamp(28px, 3vw, 36px);
         font-weight: 700;
         line-height: 1.08;
-        margin-bottom: 8px;
         letter-spacing: -0.045em;
         font-variant-numeric: tabular-nums;
-        color: ${valueColor};
       }
-
-      span {
-        display: block;
+      span:last-child {
         color: ${t.muted};
-        font-size: 13px;
-        font-weight: 500;
-        line-height: 1.3;
+        font-size: 14px;
+        font-weight: 600;
+        line-height: 1.35;
         text-wrap: balance;
       }
-
-      @media (max-width: 760px) {
-        padding: 16px;
-
-        span {
-          font-size: 12px;
-        }
-
-        strong {
-          font-size: 28px;
-        }
+      @container (max-width: 680px) {
+        > button { padding: 14px; }
+        svg { width: 20px; height: 20px; padding: 7px; border-radius: 10px; }
+        span:last-child { font-size: 12px; }
       }
-
-      @media (max-width: 520px) {
-        padding: 12px;
-        border-radius: 12px;
-
+      @container (max-width: 404px) {
+        > button { padding: 12px 8px; gap: 8px; }
+        svg { width: 16px; height: 16px; padding: 5px; border-radius: 8px; }
         strong { font-size: 24px; }
       }
-
-      @media (max-width: 360px) {
-        padding-inline: 8px;
+      @container (max-width: 325px) {
+        span:last-child { font-size: 11px; }
       }
     `;
   }}
@@ -509,6 +620,9 @@ export const ColumnStack = styled.div`
 `;
 
 export const SectionCard = styled.section`
+  scroll-margin-top: 104px;
+  @media (max-width: 900px) { scroll-margin-top: 124px; }
+  &:focus-visible { outline: 2px solid #185448; outline-offset: 2px; }
   ${({ theme }) => {
     const t = resolveTheme(theme);
     return css`
@@ -775,18 +889,6 @@ export const QuotaMessage = styled.p`
   margin-top: 16px;
   font-size: 13px;
   line-height: 1.45;
-`;
-
-export const DemoNote = styled.p`
-  ${({ theme }) => {
-    const t = resolveTheme(theme);
-    return css`
-      color: ${t.muted};
-      font-size: 12px;
-      margin-top: 16px;
-      line-height: 1.45;
-    `;
-  }}
 `;
 
 /* Animated Shimmer Skeleton */
