@@ -231,6 +231,13 @@ test('entry.tsx поддерживает и RemoteSlot v1 mount(element, context
   container.remove();
 });
 
+test('переносит выбранный вопрос в новую повестку', async () => {
+  const navigate = jest.fn();
+  render(<Screen context={{ navigate }} />);
+  await userEvent.setup().click(screen.getByRole('link', { name: 'В повестку' }));
+  expect(navigate).toHaveBeenCalledWith('/agendas/new?questionId=q1');
+});
+
 test.each(['owner', 'lead', 'member', 'viewer'] as const)('права роли %s в сводке', (role) => {
   render(<Screen context={{ auth: { role }, navigate: jest.fn() }} />);
   const editable = role === 'owner' || role === 'lead';
