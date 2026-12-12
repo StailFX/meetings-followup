@@ -517,7 +517,13 @@ export const SectionCard = styled.section`
 `;
 
 export const TariffCard = styled(SectionCard)`
-  > .rf-quota-progress { margin-block: 10px 14px; }
+  > .rf-quota-progress {
+    margin-block: 14px 20px;
+    padding: 14px 16px 16px;
+    background: #f5f8f4;
+    border-radius: 14px;
+    border: 1px solid #e1e9e1;
+  }
 `;
 
 export const ErrorCard = styled.div`
