@@ -752,7 +752,7 @@ function FollowupView({
                           )}
                           <SourceLink record={question} context={context} />
                           {canEditQuestions && context?.navigate && (
-                            <NavLink path="/agendas/new" context={context}>
+                            <NavLink path={`/agendas/new?questionId=${encodeURIComponent(question.id)}`} context={context}>
                               В повестку
                             </NavLink>
                           )}
