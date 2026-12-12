@@ -13,15 +13,9 @@ function resolveTheme(theme?: Partial<FollowupTheme>): FollowupTheme {
   return followupTheme;
 }
 
-export const fadeUp = keyframes`
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+const fadeIn = keyframes`
+  from { opacity: 0.8; }
+  to { opacity: 1; }
 `;
 
 export const shimmer = keyframes`
@@ -54,7 +48,6 @@ export const followupGlobalStyles = css`
       transition-duration: 0.01ms !important;
     }
 
-    .rf-screen .rf-metric:hover,
     .rf-screen .rf-button:hover:not(:disabled),
     .rf-screen .rf-button:active:not(:disabled) {
       transform: none !important;
@@ -72,7 +65,14 @@ export const FollowupRoot = styled('main', transientProps)<{ $embedded?: boolean
       padding: ${$embedded ? '0' : 'clamp(18px, 3.6vw, 48px)'};
       font: 15px/1.5 Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
       -webkit-font-smoothing: antialiased;
-      overflow-x: clip;
+      --rf-panel-gap: 20px;
+      --rf-panel-inset: 24px;
+      overflow-wrap: anywhere;
+
+      @media (max-width: 760px) {
+        --rf-panel-gap: 16px;
+        --rf-panel-inset: 16px;
+      }
 
       @media (max-width: 520px) {
         ${!$embedded && 'padding: 14px 12px 24px;'}
@@ -82,6 +82,7 @@ export const FollowupRoot = styled('main', transientProps)<{ $embedded?: boolean
 `;
 
 export const ContentWrap = styled('div', transientProps)<{ $embedded?: boolean }>`
+  container-type: inline-size;
   max-width: ${({ $embedded }) => ($embedded ? 'none' : '1180px')};
   margin: 0 auto;
   width: 100%;
@@ -107,7 +108,7 @@ export const StandaloneNav = styled.nav`
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px 16px;
+      gap: 8px 16px;
       flex-wrap: wrap;
       padding: 10px 14px;
       margin-bottom: 24px;
@@ -120,7 +121,7 @@ export const StandaloneNav = styled.nav`
 
       @media (max-width: 520px) {
         padding: 9px 11px;
-        margin-bottom: 18px;
+        margin-bottom: 16px;
       }
     `;
   }}
@@ -240,9 +241,20 @@ export const ScreenHeader = styled.header`
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 14px 16px;
-  margin-bottom: 22px;
-  flex-wrap: wrap;
+  gap: 12px 16px;
+  margin-bottom: var(--rf-panel-gap);
+
+  > div { min-width: 0; }
+
+  @container (max-width: 540px) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    > div { display: contents; }
+    > span { grid-area: 1 / 2; }
+    h1, div > p:last-child { grid-column: 1 / -1; margin: 0; }
+  }
 `;
 
 export const Eyebrow = styled.p`
@@ -251,10 +263,15 @@ export const Eyebrow = styled.p`
     return css`
       color: ${t.muted};
       text-transform: uppercase;
-      letter-spacing: 0.11em;
+      letter-spacing: 0.12em;
+      line-height: 1.4;
       font-size: 11px;
       font-weight: 700;
       margin-bottom: 8px;
+      @container (max-width: 540px) {
+        margin-bottom: 0;
+        span { display: none; }
+      }
     `;
   }}
 `;
@@ -263,9 +280,9 @@ export const ScreenTitle = styled.h1`
   ${({ theme }) => {
     const t = resolveTheme(theme);
     return css`
-      font-size: clamp(28px, 3.8vw, 44px);
-      font-weight: 750;
-      line-height: 1.08;
+      font-size: clamp(30px, 4vw, 44px);
+      font-weight: 700;
+      line-height: 1.12;
       letter-spacing: -0.045em;
       color: ${t.ink};
     `;
@@ -279,6 +296,7 @@ export const Subtitle = styled.p`
       color: ${t.muted};
       margin-top: 8px;
       font-size: 14px;
+      text-wrap: pretty;
     `;
   }}
 `;
@@ -291,21 +309,28 @@ export const ModeBadge = styled('span', transientProps)<{ $tone?: 'team' | 'sand
     return css`
       display: inline-flex;
       align-items: center;
-      gap: 7px;
+      gap: 8px;
       border: 1px solid ${t.lineStrong};
       border-radius: 999px;
-      padding: 6px 13px;
+      padding: 6px 12px;
       font-size: 12px;
       font-weight: 600;
       color: ${t.ink};
       background: ${t.surface};
-      white-space: nowrap;
+      max-width: 40vw;
       box-shadow: 0 1px 2px rgba(16, 63, 54, 0.04);
+
+      @container (max-width: 540px) {
+        padding: 2px 8px;
+        font-size: 11px;
+        line-height: 1.5;
+        margin-block: -4px;
+      }
 
       &::before {
         content: '';
-        width: 7px;
-        height: 7px;
+        width: 8px;
+        height: 8px;
         border-radius: 999px;
         background: ${dotColor};
         flex-shrink: 0;
@@ -324,22 +349,21 @@ export const ControlPanel = styled.div`
       z-index: 1;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       align-items: end;
-      gap: 10px 16px;
+      gap: 8px 16px;
 
       > :only-child, > :first-child:has(+ p) {
         grid-column: 1 / -1;
       }
       > button { justify-self: start; }
-      margin-bottom: 20px;
-      padding: 16px 18px;
+      margin-bottom: var(--rf-panel-gap);
+      padding: 16px var(--rf-panel-inset);
       border: 1px solid ${t.line};
-      border-radius: 15px;
+      border-radius: 16px;
       background: ${t.surface};
       box-shadow: ${t.shadows.sm};
-      animation: ${fadeUp} 240ms cubic-bezier(0.2, 0, 0, 1) both;
-
-      @media (max-width: 760px) {
-        padding: 14px;
+      [role='option'] svg { flex-shrink: 0; }
+      @container (max-width: 540px) {
+        row-gap: 12px;
         grid-template-columns: minmax(0, 1fr);
       }
     `;
@@ -362,9 +386,9 @@ export const ControlHint = styled.p`
 export const KpiGrid = styled.div`
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-  margin-bottom: 22px;
-  animation: ${fadeUp} 240ms cubic-bezier(0.2, 0, 0, 1) 40ms both;
+  gap: var(--rf-panel-gap);
+  margin-bottom: var(--rf-panel-gap);
+  animation: ${fadeIn} 220ms ease-out;
 
   @media (max-width: 520px) {
     gap: 8px;
@@ -398,12 +422,11 @@ export const KpiCard = styled('div', transientProps)<{
       overflow: hidden;
       background: ${t.surface};
       border: 1px solid ${t.line};
-      border-radius: 15px;
-      padding: 20px 22px 18px;
+      border-radius: 16px;
+      padding: 20px var(--rf-panel-inset);
       min-width: 0;
       box-shadow: ${t.shadows.sm};
-      transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease,
-        border-color 180ms ease;
+      transition: border-color 180ms ease;
 
       &::before {
         content: '';
@@ -417,9 +440,7 @@ export const KpiCard = styled('div', transientProps)<{
       }
 
       &:hover {
-        transform: translateY(-2px);
         border-color: ${t.lineStrong};
-        box-shadow: ${t.shadows.hover};
       }
 
       strong {
@@ -427,8 +448,8 @@ export const KpiCard = styled('div', transientProps)<{
         font-size: clamp(28px, 3vw, 36px);
         font-weight: 700;
         line-height: 1.08;
-        margin-bottom: 6px;
-        letter-spacing: -0.05em;
+        margin-bottom: 8px;
+        letter-spacing: -0.045em;
         font-variant-numeric: tabular-nums;
         color: ${valueColor};
       }
@@ -439,11 +460,11 @@ export const KpiCard = styled('div', transientProps)<{
         font-size: 13px;
         font-weight: 500;
         line-height: 1.3;
-        overflow-wrap: break-word;
+        text-wrap: balance;
       }
 
       @media (max-width: 760px) {
-        padding: 15px 14px;
+        padding: 16px;
 
         span {
           font-size: 12px;
@@ -455,20 +476,14 @@ export const KpiCard = styled('div', transientProps)<{
       }
 
       @media (max-width: 520px) {
-        padding: 13px 10px;
-        border-radius: 13px;
+        padding: 12px;
+        border-radius: 12px;
 
-        strong {
-          font-size: 25px;
-        }
-
-        span {
-          font-size: 11.5px;
-        }
+        strong { font-size: 24px; }
       }
 
       @media (max-width: 360px) {
-        padding-inline: 5px;
+        padding-inline: 8px;
       }
     `;
   }}
@@ -477,19 +492,19 @@ export const KpiCard = styled('div', transientProps)<{
 /* Main Columns & Panels */
 export const ColumnsGrid = styled.div`
   display: grid;
-  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
-  gap: 20px;
+  grid-template-columns: minmax(0, 1.45fr) minmax(340px, 1fr);
+  gap: var(--rf-panel-gap);
   align-items: start;
-  animation: ${fadeUp} 240ms cubic-bezier(0.2, 0, 0, 1) 80ms both;
+  animation: ${fadeIn} 220ms ease-out;
 
-  @media (max-width: 900px) {
+  @container (max-width: 730px) {
     grid-template-columns: minmax(0, 1fr);
   }
 `;
 
 export const ColumnStack = styled.div`
   display: grid;
-  gap: 18px;
+  gap: var(--rf-panel-gap);
   min-width: 0;
 `;
 
@@ -497,31 +512,22 @@ export const SectionCard = styled.section`
   ${({ theme }) => {
     const t = resolveTheme(theme);
     return css`
-      padding: 22px;
+      padding: var(--rf-panel-inset);
       border: 1px solid ${t.line};
       border-radius: 16px;
       background: ${t.surface};
       box-shadow: ${t.shadows.md};
       min-width: 0;
-
-      @media (max-width: 760px) {
-        padding: 18px;
-      }
-
-      @media (max-width: 520px) {
-        padding: 15px;
-        border-radius: 14px;
-      }
     `;
   }}
 `;
 
 export const TariffCard = styled(SectionCard)`
   > .rf-quota-progress {
-    margin-block: 14px 20px;
-    padding: 14px 16px 16px;
+    margin-block: 16px;
+    padding: 16px;
     background: #f5f8f4;
-    border-radius: 14px;
+    border-radius: 12px;
     border: 1px solid #e1e9e1;
   }
 `;
@@ -530,7 +536,7 @@ export const ErrorCard = styled.div`
   ${({ theme }) => {
     const t = resolveTheme(theme);
     return css`
-      padding: 22px;
+      padding: var(--rf-panel-inset);
       border: 1px solid ${t.line};
       border-radius: 16px;
       background: ${t.surface};
@@ -539,16 +545,7 @@ export const ErrorCard = styled.div`
       display: flex;
       flex-direction: column;
       align-items: flex-start;
-      gap: 14px;
-
-      @media (max-width: 760px) {
-        padding: 18px;
-      }
-
-      @media (max-width: 520px) {
-        padding: 15px;
-        border-radius: 14px;
-      }
+      gap: 16px;
     `;
   }}
 `;
@@ -557,43 +554,40 @@ export const SectionHead = styled.div`
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 10px 12px;
+  gap: 8px 12px;
   flex-wrap: wrap;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
 `;
 
 export const SectionTitle = styled.h2`
   font-size: 20px;
   font-weight: 700;
   letter-spacing: -0.035em;
-  line-height: 1.2;
+  line-height: 1.25;
 `;
 
 export const ItemList = styled.ul`
   list-style: none;
   padding: 0;
   margin: 0;
+
+  & + .rf-closed { margin-top: 16px; }
 `;
 
 const rowCardBase = css`
-  padding: 15px 10px;
-  margin: 0 -10px;
-  border-top: 1px solid rgba(16, 63, 54, 0.08);
-  border-radius: 11px;
-  transition: background-color 150ms ease;
+  border-top: 1px solid rgba(16, 63, 54, 0.10);
+  padding-block: 16px;
 
-  &:hover {
-    background: rgba(16, 63, 54, 0.03);
-  }
+  &:last-child { padding-bottom: 0; }
+`;
 
-  &:last-child {
-    padding-bottom: 12px;
-  }
+export const ItemHeading = styled.div`
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
 
-  @media (max-width: 760px) {
-    margin: 0 -6px;
-    padding: 14px 6px;
-  }
+  > span { flex-shrink: 0; }
 `;
 
 export const TaskItem = styled.li`
@@ -604,16 +598,15 @@ export const QuestionItem = styled.li`
   ${rowCardBase}
 `;
 
-export const ItemTitle = styled('h3', transientProps)<{ $question?: boolean }>`
-  ${({ theme, $question }) => {
+export const ItemTitle = styled.h3`
+  ${({ theme }) => {
     const t = resolveTheme(theme);
     return css`
-      font-size: 15.5px;
+      font-size: 16px;
       font-weight: 600;
       line-height: 1.4;
       color: ${t.ink};
       overflow-wrap: anywhere;
-      ${$question && 'margin: 9px 0 6px;'}
     `;
   }}
 `;
@@ -624,19 +617,8 @@ export const MetaText = styled.p`
     return css`
       color: ${t.muted};
       font-size: 13px;
-      margin-top: 5px;
+      margin-top: 4px;
       overflow-wrap: anywhere;
-    `;
-  }}
-`;
-
-export const QuestionMeetingText = styled.p`
-  ${({ theme }) => {
-    const t = resolveTheme(theme);
-    return css`
-      color: ${t.muted};
-      font-size: 12px;
-      margin: 0 0 8px;
     `;
   }}
 `;
@@ -645,8 +627,28 @@ export const ItemFoot = styled.div`
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 14px;
+  gap: 8px;
   margin-top: 12px;
+
+  &:empty { display: none; }
+  > a, > button {
+    justify-content: center;
+    min-height: 36px;
+    max-width: 100%;
+    border-radius: 10px;
+    padding-inline: 12px;
+    font-size: 13px;
+    white-space: normal;
+    text-align: center;
+  }
+
+  @media (max-width: 520px) {
+    > a, > button { min-height: 40px; }
+  }
+
+  @container (max-width: 332px) {
+    > a, > button { padding-inline: 8px; font-size: 12px; }
+  }
 `;
 
 export const StatusPill = styled.span`
@@ -659,8 +661,8 @@ export const StatusPill = styled.span`
       background: #edf4ec;
       border: 1px solid rgba(16, 63, 54, 0.12);
       color: ${t.pine};
-      padding: 3px 10px;
-      font-size: 12px;
+      padding: 4px 10px;
+      font-size: 11px;
       font-weight: 600;
       line-height: 1.3;
     `;
@@ -708,7 +710,6 @@ export const EmptyText = styled.p`
     return css`
       color: ${t.muted};
       font-size: 14px;
-      padding: 6px 0 4px;
     `;
   }}
 `;
@@ -729,9 +730,9 @@ export const WarningBanner = styled.p`
   background: #fef4e2;
   color: #8a560f;
   border: 1px solid rgba(200, 132, 29, 0.24);
-  padding: 13px 16px;
+  padding: 12px 16px;
   border-radius: 12px;
-  margin-bottom: 18px;
+  margin-bottom: 16px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -757,7 +758,7 @@ export const QuotaLine = styled.p`
   ${({ theme }) => {
     const t = resolveTheme(theme);
     return css`
-      margin-top: 14px;
+      margin-top: 16px;
       font-size: 14px;
       color: ${t.ink};
       font-variant-numeric: tabular-nums;
@@ -770,8 +771,8 @@ export const QuotaMessage = styled.p`
   color: #8a560f;
   border: 1px solid rgba(200, 132, 29, 0.22);
   border-radius: 10px;
-  padding: 11px 13px;
-  margin-top: 14px;
+  padding: 12px;
+  margin-top: 16px;
   font-size: 13px;
   line-height: 1.45;
 `;
@@ -782,7 +783,7 @@ export const DemoNote = styled.p`
     return css`
       color: ${t.muted};
       font-size: 12px;
-      margin-top: 14px;
+      margin-top: 16px;
       line-height: 1.45;
     `;
   }}
@@ -814,17 +815,17 @@ export const SkeletonLabel = styled(SkeletonBlock)`
 export const SkeletonTitle = styled(SkeletonBlock)`
   width: 44%;
   height: 22px;
-  margin-bottom: 18px;
+  margin-bottom: 16px;
 `;
 
 export const SkeletonItem = styled.div`
-  padding: 15px 0;
+  padding: 16px 0;
   border-top: 1px solid rgba(16, 63, 54, 0.08);
   display: grid;
-  gap: 9px;
+  gap: 8px;
 
   &:last-child {
-    padding-bottom: 2px;
+    padding-bottom: 0;
   }
 `;
 
