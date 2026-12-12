@@ -1,4 +1,4 @@
-import { ActionPill, Button, Checkbox, Disclosure, ProgressBar, Select, Skeleton } from '@replica/ui';
+import { ActionPill, Button, Disclosure, ProgressBar, Select, Skeleton } from '@replica/ui';
 import { Global } from '@emotion/react';
 import {
   useCallback,
@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import { Provider, useStore } from 'react-redux';
+import { DeadlineCalendar } from './DeadlineCalendar';
 import demoData from '../fixtures/team_board_sample.json';
 import { selectMeetingItems, type DemoPlan } from './demoPlan';
 import {
@@ -32,7 +33,8 @@ import {
   ContentWrap,
   ControlHint,
   ControlPanel,
-  DemoNote,
+  PlanChooser,
+  ScopeField,
   EmptyText,
   ErrorCard,
   Eyebrow,
@@ -92,12 +94,10 @@ import {
   selectMeetingScope,
   selectMonetizationEnabled,
   selectPlanId,
-  selectSimulateExhausted,
   setBusyQuestionId,
   setError,
   setMonetizationEnabled,
   setPlanId,
-  setSimulateExhausted,
   setUsedRunsCount,
   type RootState,
   useFollowupDispatch,
@@ -400,10 +400,12 @@ function FollowupView({
 
   const plan = useFollowupSelector(selectPlanId);
   const meetingSelection = useFollowupSelector(selectMeetingSelectionValue);
-  const exhausted = useFollowupSelector(selectSimulateExhausted);
   const monetizationEnabled = useFollowupSelector(selectMonetizationEnabled);
   const busyQuestionId = useFollowupSelector(selectBusyQuestionId);
   const storageWarning = useFollowupSelector(selectError);
+  // Neither /runs nor listMeetings is a monthly usage counter.
+  const hasUsage = explicitUsedRunsCount !== undefined
+    && Number.isSafeInteger(explicitUsedRunsCount) && explicitUsedRunsCount >= 0;
   const access = useFollowupSelector((state) => selectEntitlements(state, isStand));
 
   const [tasks, setTasks] = useState<readonly Task[]>(() =>
@@ -423,10 +425,7 @@ function FollowupView({
     setTasks(standData.tasks);
     setMeetings(standData.meetings);
     setQuestions([...standData.questions]);
-    if (explicitUsedRunsCount === undefined) {
-      dispatch(setUsedRunsCount(standData.usedRunsCount ?? 0));
-    }
-  }, [dispatch, explicitUsedRunsCount, isStand, standData]);
+  }, [isStand, standData]);
 
   const reloadLive = useCallback(async () => {
     if (!services) return;
@@ -443,9 +442,6 @@ function FollowupView({
       if (loadSeq.current !== seq) return;
       setTasks(loadedTasks);
       setQuestions([...loadedQuestions]);
-      if (explicitUsedRunsCount === undefined) {
-        dispatch(setUsedRunsCount(loadedMeetings.length));
-      }
       const meetingMap = new Map<string, string>();
       for (const m of loadedMeetings) meetingMap.set(m.id, m.title);
       for (const t of loadedTasks) {
@@ -472,7 +468,7 @@ function FollowupView({
     } finally {
       if (loadSeq.current === seq) setLoading(false);
     }
-  }, [dispatch, explicitUsedRunsCount, services, onUnauthorized]);
+  }, [dispatch, services, onUnauthorized]);
 
   useEffect(() => {
     if (!services) return;
@@ -592,11 +588,9 @@ function FollowupView({
 
   const footerText = sandbox
     ? 'Локальная песочница · Изменения сохраняются только в этом браузере и не синхронизируются с сервером.'
-    : isStand
-      ? `Данные стенда · ${timeZone} · Для новых данных нажмите «Обновить сводку».`
-      : live
-        ? 'Общее пространство команды · изменения обновляются автоматически.'
-        : `Тестовые данные · ${timeZone} · Статусы вопросов сохраняются в этом браузере для этого адреса. После обновления тариф возвращается к Team, область — ко всем встречам.`;
+    : live
+      ? null
+      : `Тестовые данные · ${timeZone} · Статусы вопросов сохраняются в этом браузере для этого адреса. После обновления тариф возвращается к Team, область — ко всем встречам.`;
 
   const effectivePlan: DemoPlan = !monetizationEnabled || isStand ? 'team' : plan;
   return (
@@ -637,24 +631,43 @@ function FollowupView({
         )}
         <ControlPanel>
           {monetizationEnabled && !isStand && canManagePlan && (
-            <Select<DemoPlan>
-              label="Тариф"
-              value={plan}
-              onChange={(value) => dispatch(setPlanId(value))}
-              options={[{ value: 'free', label: 'Free' }, { value: 'team', label: 'Team' }]}
-            />
+            <PlanChooser role="group" aria-label="Тариф">
+              Тариф
+              <div>
+                {(['free', 'team'] as const).map((id) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={id === plan}
+                    onClick={() => dispatch(setPlanId(id))}
+                  >
+                    <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18">
+                      <circle cx="10" cy="8" r="3.5" />
+                      <path d="M3 20v-1a7 5 0 0 1 14 0v1" />
+                      {id === 'team' && <path d="M16 5a3 3 0 0 1 0 6m2 3q4 1 4 6" />}
+                    </svg>
+                    {id === 'team' ? 'Team' : 'Free'}
+                  </button>
+                ))}
+              </div>
+            </PlanChooser>
           )}
-          <Select
-            label="Область сводки"
-            value={effectiveSelection}
-            onChange={(value) => dispatch(selectMeetingScope(value))}
-            disabled={!access.teamOverview && meetings.length === 0}
-            options={[
-              ...(access.teamOverview ? [{ value: 'all', label: 'Все встречи команды' }] : []),
-              ...(!access.teamOverview && !meetings.length ? [{ value: '', label: 'Нет встреч' }] : []),
-              ...meetings.map(({ id, title }) => ({ value: id, label: title })),
-            ]}
-          />
+          <ScopeField>
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18">
+              <path d="M3 7l9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4" />
+            </svg>
+            <Select
+              label="Область сводки"
+              value={effectiveSelection}
+              onChange={(value) => dispatch(selectMeetingScope(value))}
+              disabled={!access.teamOverview && meetings.length === 0}
+              options={[
+                ...(access.teamOverview ? [{ value: 'all', label: 'Все встречи команды' }] : []),
+                ...(!access.teamOverview && !meetings.length ? [{ value: '', label: 'Нет встреч' }] : []),
+                ...meetings.map(({ id, title }) => ({ value: id, label: title })),
+              ]}
+            />
+          </ScopeField>
           {isStand && onRefresh ? (
             <Button
               type="button"
@@ -677,27 +690,43 @@ function FollowupView({
         ) : (
           <>
             <KpiGrid aria-label="Показатели сводки">
-              <KpiCard className="rf-metric" $tone={overdue.length > 0 ? 'danger' : 'default'}>
-                <strong>{overdue.length}</strong>
-                <span>Просрочено</span>
-              </KpiCard>
-              <KpiCard className="rf-metric" $tone="pine">
-                <strong>{upcoming.length}</strong>
-                <span>Ближайшие 7 дней</span>
-              </KpiCard>
-              <KpiCard
-                className="rf-metric"
-                $tone={openQuestions.length > 0 ? 'warn' : 'default'}
-                aria-live="polite"
-                aria-atomic="true"
-              >
-                <strong>{openQuestions.length}</strong>
-                <span>Открытые вопросы</span>
-              </KpiCard>
+              {([
+                { id: 'overdue', label: 'Просрочено', count: overdue.length,
+                  tone: overdue.length ? 'danger' : 'default',
+                  icon: 'M12 3a9 9 0 1 0 .01 0M12 7v5l3 2M4 3l-2 2M20 3l2 2' },
+                { id: 'upcoming', label: 'Ближайшие 7 дней', count: upcoming.length,
+                  tone: 'pine', icon: 'M4 5h16v16H4zM8 3v4m8-4v4M4 10h16M8 15l3 3 5-5' },
+                { id: 'questions', label: 'Открытые вопросы', count: openQuestions.length,
+                  tone: openQuestions.length ? 'warn' : 'default',
+                  icon: 'M3 4h18v14H9l-5 4v-4H3zM10 9a2 2 0 1 1 3 2l-1 1M12 15h.01' },
+              ] as const).map(({ id, label, count, tone, icon }) => (
+                <KpiCard key={id} className="rf-metric" $tone={tone}>
+                  <button
+                    type="button"
+                    aria-controls={`rf-${id}`}
+                    onClick={(event) => {
+                      const section = event.currentTarget.closest('.rf-screen')?.querySelector<HTMLElement>(`#rf-${id}`);
+                      section?.focus({ preventScroll: true });
+                      section?.scrollIntoView?.({
+                        block: 'start',
+                        behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+                      });
+                    }}
+                  >
+                    <span>
+                      <strong aria-live="polite">{count}</strong>
+                      <svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24">
+                        <path d={icon} />
+                      </svg>
+                    </span>
+                    <span>{label}</span>
+                  </button>
+                </KpiCard>
+              ))}
             </KpiGrid>
             <ColumnsGrid>
               <ColumnStack>
-                <SectionCard aria-labelledby="rf-overdue-title">
+                <SectionCard id="rf-overdue" tabIndex={-1} aria-labelledby="rf-overdue-title">
                   <SectionHead>
                     <SectionTitle id="rf-overdue-title">Просрочено</SectionTitle>
                     {overdue.length > 0 && <Badge $tone="danger">Требует внимания</Badge>}
@@ -709,20 +738,28 @@ function FollowupView({
                     isStand={isStand}
                   />
                 </SectionCard>
-                <SectionCard aria-labelledby="rf-upcoming-title">
+                <SectionCard id="rf-upcoming" tabIndex={-1} aria-labelledby="rf-upcoming-title">
                   <SectionHead>
                     <SectionTitle id="rf-upcoming-title">Ближайшие сроки</SectionTitle>
                   </SectionHead>
-                  <TaskList
+                  <DeadlineCalendar
+                    key={`${asOfDate}/${effectivePlan}/${effectiveSelection}`}
+                    asOfDate={asOfDate}
                     tasks={upcoming}
-                    meetingTitles={meetingTitles}
-                    context={context}
-                    isStand={isStand}
-                  />
+                  >
+                    {(filtered) => (
+                      <TaskList
+                        tasks={filtered}
+                        meetingTitles={meetingTitles}
+                        context={context}
+                        isStand={isStand}
+                      />
+                    )}
+                  </DeadlineCalendar>
                 </SectionCard>
               </ColumnStack>
               <ColumnStack>
-                <SectionCard aria-labelledby="rf-questions-title">
+                <SectionCard id="rf-questions" tabIndex={-1} aria-labelledby="rf-questions-title">
                   <SectionHead>
                     <SectionTitle id="rf-questions-title">Вопросы встреч</SectionTitle>
                   </SectionHead>
@@ -812,40 +849,39 @@ function FollowupView({
                       {effectivePlan === 'team' ? '1 490 ₽ / месяц за команду' : '0 ₽'}
                     </TariffPrice>
                     <MetaText>{access.limit} успешных разборов текста в месяц</MetaText>
-                    <QuotaLine aria-live="polite">
-                      Осталось разборов: <strong>{access.remaining}</strong> из {access.limit}
-                    </QuotaLine>
-                    <ProgressBar
-                      className="rf-quota-progress"
-                      label="Использовано"
-                      valueText={`${access.used} из ${access.limit} · ${Math.round(100 * access.used / Math.max(1, access.limit))}%`}
-                      aria-label="Использованные разборы"
-                      value={access.used}
-                      max={access.limit}
-                      height={14}
-                      tone="auto"
-                    />
-                    {canManagePlan && (
-                      <Checkbox
-                        label="Показать исчерпанный лимит"
-                        checked={exhausted}
-                        onChange={(checked) => dispatch(setSimulateExhausted(checked))}
-                      />
+                    {hasUsage && (
+                      <>
+                        <QuotaLine aria-live="polite">
+                          Осталось разборов: <strong>{access.remaining}</strong> из {access.limit}
+                        </QuotaLine>
+                        <ProgressBar
+                          className="rf-quota-progress"
+                          label="Использовано"
+                          valueText={`${access.used} из ${access.limit} · ${Math.round(100 * access.used / Math.max(1, access.limit))}%`}
+                          aria-label="Использованные разборы"
+                          value={access.used}
+                          max={access.limit}
+                          height={14}
+                          tone="auto"
+                        />
+                        {access.remaining === 0 && (
+                          <QuotaMessage role="status">
+                            Лимит разборов исчерпан. Просмотр материалов и работа с вопросами остаются
+                            доступны.
+                          </QuotaMessage>
+                        )}
+                      </>
                     )}
-                    {access.remaining === 0 && (
-                      <QuotaMessage role="status">
-                        Лимит разборов исчерпан. Просмотр материалов и работа с вопросами остаются
-                        доступны.
-                      </QuotaMessage>
+                    {canManagePlan && !isStand && (
+                      <MetaText>Выбор тарифа меняет вид сводки и не оформляет подписку.</MetaText>
                     )}
-                    <DemoNote>Пилотный режим · оплата пока не подключена.</DemoNote>
                   </TariffCard>
                 )}
               </ColumnStack>
             </ColumnsGrid>
           </>
         )}
-        <FooterNote>{footerText}</FooterNote>
+        {footerText && <FooterNote>{footerText}</FooterNote>}
       </ContentWrap>
     </FollowupRoot>
   );
@@ -886,9 +922,6 @@ function StandScreen({
           if (selection !== 'all' && !data.meetings.some(({ id }) => id === selection)) {
             dispatch(selectMeetingScope('all'));
           }
-          if (explicitUsedRunsCount === undefined) {
-            dispatch(setUsedRunsCount(data.usedRunsCount));
-          }
           setState({ kind: 'ready', data });
         }
       })
@@ -901,7 +934,7 @@ function StandScreen({
         }
       });
     return () => controller.abort();
-  }, [client, dispatch, explicitUsedRunsCount, getState, revision]);
+  }, [client, dispatch, getState, revision]);
 
   const refresh = () => setRevision((value) => value + 1);
   const onStandQuestionUpdated = (updated: Question) => {
@@ -999,9 +1032,7 @@ export default function Screen({
   }, [store, effectiveMonetization]);
 
   useEffect(() => {
-    if (usedRunsCount !== undefined) {
-      store.dispatch(setUsedRunsCount(usedRunsCount));
-    }
+    store.dispatch(setUsedRunsCount(usedRunsCount ?? 0));
   }, [store, usedRunsCount]);
 
   const effectiveMode = context?.services ? 'demo' : (mode ?? context?.mode ?? 'demo');
