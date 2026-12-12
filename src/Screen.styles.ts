@@ -27,8 +27,8 @@ export const shimmer = keyframes`
   }
 `;
 
-export const followupGlobalStyles = css`
-  html:has(.rf-screen:not(.rf-embedded)) { scrollbar-gutter: stable; }
+export const followupGlobalStyles = (embedded = false) => css`
+  ${!embedded && css`html { scrollbar-gutter: stable; }`}
 
   .rf-screen,
   .rf-screen * {
@@ -351,7 +351,7 @@ export const ControlPanel = styled.div`
       align-items: end;
       gap: 8px 16px;
 
-      > :only-child, > :first-child:has(+ p) {
+      > :only-child, > [data-full-width='true'] {
         grid-column: 1 / -1;
       }
       > button { justify-self: start; }
@@ -533,7 +533,7 @@ export const KpiCard = styled('div', transientProps)<{
       box-shadow: ${t.shadows.sm};
       transition: border-color 180ms ease, box-shadow 180ms ease;
       &:hover { border-color: ${t.lineStrong}; box-shadow: ${t.shadows.hover}; }
-      &:not(:has(button)) { padding: 20px var(--rf-panel-inset); }
+      [aria-hidden='true'] > & { padding: 20px var(--rf-panel-inset); }
       > button {
         display: flex;
         flex-direction: column;
