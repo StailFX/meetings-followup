@@ -40,6 +40,7 @@ import {
   followupGlobalStyles,
   FooterNote,
   ItemFoot,
+  ItemHeading,
   ItemList,
   ItemTitle,
   KpiCard,
@@ -47,7 +48,6 @@ import {
   MetaText,
   ModeBadge,
   QuestionItem,
-  QuestionMeetingText,
   QuotaLine,
   QuotaMessage,
   ScreenHeader,
@@ -344,7 +344,10 @@ function TaskList({
             : null;
         return (
           <TaskItem key={task.id}>
-            <ItemTitle>{task.title}</ItemTitle>
+            <ItemHeading>
+              <ItemTitle>{task.title}</ItemTitle>
+              <StatusPill>{task.status === 'in_progress' ? 'В работе' : 'К работе'}</StatusPill>
+            </ItemHeading>
             <MetaText>
               {task.assignee || 'Без исполнителя'} · {formatDate(task.dueDate)}
             </MetaText>
@@ -352,7 +355,6 @@ function TaskList({
               Встреча: {task.meetingTitle || meetingTitles.get(task.meetingId) || task.meetingId}
             </MetaText>
             <ItemFoot>
-              <StatusPill>{task.status === 'in_progress' ? 'В работе' : 'К работе'}</StatusPill>
               {boardHref ? (
                 <ActionPill href={boardHref}>Карточка на доске</ActionPill>
               ) : (
@@ -609,10 +611,10 @@ function FollowupView({
         <StandaloneTopBar context={context} />
         <ScreenHeader>
           <div>
-            <Eyebrow>Реплика / Контроль поручений</Eyebrow>
+            <Eyebrow><span>Реплика / </span>Контроль поручений</Eyebrow>
             <ScreenTitle>{meetingId === null ? 'Сводка команды' : 'Сводка встречи'}</ScreenTitle>
             <Subtitle>
-              Поручения и открытые вопросы · на {formatDate(asOfDate)}
+              Поручения и открытые вопросы · на {formatDate(asOfDate)}
               {services ? '' : ', Москва'}
             </Subtitle>
           </div>
@@ -681,7 +683,7 @@ function FollowupView({
               </KpiCard>
               <KpiCard className="rf-metric" $tone="pine">
                 <strong>{upcoming.length}</strong>
-                <span>В ближайшие 7 дней</span>
+                <span>Ближайшие 7 дней</span>
               </KpiCard>
               <KpiCard
                 className="rf-metric"
@@ -730,14 +732,16 @@ function FollowupView({
                   <ItemList>
                     {openQuestions.map((question) => (
                       <QuestionItem key={question.id}>
-                        <Badge $tone="wait">Открыт</Badge>
-                        <ItemTitle $question>{question.text}</ItemTitle>
-                        <QuestionMeetingText>
+                        <ItemHeading>
+                          <ItemTitle>{question.text}</ItemTitle>
+                          <Badge $tone="wait">Открыт</Badge>
+                        </ItemHeading>
+                        <MetaText>
                           Встреча:{' '}
                           {question.meetingTitle ||
                             meetingTitles.get(question.meetingId) ||
                             question.meetingId}
-                        </QuestionMeetingText>
+                        </MetaText>
                         <ItemFoot>
                           {canToggleQuestion(question) && (
                             <Button
@@ -761,18 +765,20 @@ function FollowupView({
                     ))}
                   </ItemList>
                   {closedQuestions.length > 0 && (
-                    <Disclosure summary={`Закрытые вопросы (${closedQuestions.length})`}>
+                    <Disclosure className="rf-closed" summary={`Закрытые вопросы (${closedQuestions.length})`}>
                       <ItemList>
                         {closedQuestions.map((question) => (
                           <QuestionItem key={question.id}>
-                            <Badge $tone="done">Закрыт</Badge>
-                            <ItemTitle $question>{question.text}</ItemTitle>
-                            <QuestionMeetingText>
+                            <ItemHeading>
+                              <ItemTitle>{question.text}</ItemTitle>
+                              <Badge $tone="done">Закрыт</Badge>
+                            </ItemHeading>
+                            <MetaText>
                               Встреча:{' '}
                               {question.meetingTitle ||
                                 meetingTitles.get(question.meetingId) ||
                                 question.meetingId}
-                            </QuestionMeetingText>
+                            </MetaText>
                             <ItemFoot>
                               {canToggleQuestion(question) && (
                                 <Button
@@ -941,7 +947,7 @@ function StandScreen({
         <StandaloneTopBar context={context} />
         <ScreenHeader>
           <div>
-            <Eyebrow>Реплика / Контроль поручений</Eyebrow>
+            <Eyebrow><span>Реплика / </span>Контроль поручений</Eyebrow>
             <ScreenTitle>Сводка команды</ScreenTitle>
             <Subtitle><Skeleton height={21} width="100%" /></Subtitle>
           </div>
