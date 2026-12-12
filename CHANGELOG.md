@@ -3,6 +3,18 @@
 Все заметные изменения проекта фиксируются в этом файле.
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), нумерация версий следует [Семантическому версионированию](https://semver.org/lang/ru/).
 
+## [1.2.0] - 2026-12-12
+
+### Добавлено
+- **Emotion CSS-in-JS и изолированный кэш стилей**: добавлены `@emotion/react`, `@emotion/styled` и `@emotion/cache`, создан `src/theme.tsx` с палитрой `followupTheme`, кэшем с изолированным ключом `'rf'` (`createFollowupEmotionCache`) и провайдером `FollowupEmotionProvider`.
+- **Хранилище состояния на Redux Toolkit**: добавлены `@reduxjs/toolkit` и `react-redux`, создан слайс `src/store/followupSlice.ts` и фабрика стора `createFollowupStore` (`src/store/index.ts`) для управления тарифом, областью сводки, симуляцией лимита, живым счётчиком разборов, флагом монетизации, состоянием обновления вопросов и ошибками.
+- **Конфигурация и feature-флаги BroJS**: добавлен модуль `src/brojsRuntime.ts` (`resolveBooleanFeature`, `resolveSafeApiBaseUrl`, `loadBrojsRuntime`) с чтением `https://brojs.ru/virtual-module.js`, валидацией доверенного origin `https://replica.readmepls.ru`, поддержкой query-переопределения `?ff_monetization=...` и защитой от гонок монтирования в `src/entry.tsx`.
+- **Живой счётчик квоты разборов**: `standData.ts` и встроенный режим `services.listMeetings()` передают реальное число разобранных встреч в расчёт остатка разборов при сохранении демонстрационного чекбокса «Показать исчерпанный лимит».
+
+### Изменено
+- **Миграция оформления на Emotion**: удалена инъекция сырого `<style>` из `Screen.tsx`; оформление перенесено на `<Global>` и типизированные `@emotion/styled`-компоненты в `src/Screen.styles.ts` с полным сохранением визуального дизайна v1.1.0.
+- **Отключаемая монетизация**: при `monetizationEnabled={false}` скрываются переключатель тарифа и карточка квоты, а командная сводка, KPI, поручения и вопросы продолжают работать в полном объёме.
+
 ## [1.1.0] - 2026-12-12
 
 ### Изменено
