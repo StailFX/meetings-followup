@@ -20,28 +20,34 @@ test('Team показывает общий обзор и остаток 30 ра�
 test('Free исключает общий обзор и показывает только выбранную встречу', async () => {
   const user = userEvent.setup();
   render(<Screen />);
-  await user.selectOptions(screen.getByLabelText('Тариф'), 'free');
+  await user.click(await screen.findByRole('combobox', { name: 'Тариф' }));
+  await user.click(screen.getByRole('option', { name: 'Free' }));
   expect(screen.getByRole('heading', { name: 'Сводка встречи' })).toBeVisible();
+  await user.click(await screen.findByRole('combobox', { name: 'Область сводки' }));
   expect(screen.queryByRole('option', { name: 'Все встречи команды' })).not.toBeInTheDocument();
   expect(counters()).toEqual(['0', '1', '1']);
   expect(screen.getByText(/Осталось разборов:/)).toHaveTextContent('3 из 3');
-  await user.selectOptions(screen.getByLabelText('Область сводки'), 'm2');
+  await user.click(screen.getByRole('option', { name: 'Договор' }));
   expect(counters()).toEqual(['1', '0', '0']);
   expect(screen.queryByText('Отправить смету')).not.toBeInTheDocument();
   expect(screen.getByText('Проверить договор')).toBeVisible();
-  await user.selectOptions(screen.getByLabelText('Область сводки'), 'm3');
+  await user.click(await screen.findByRole('combobox', { name: 'Область сводки' }));
+  await user.click(screen.getByRole('option', { name: 'Запуск' }));
   expect(counters()).toEqual(['0', '1', '0']);
   expect(screen.getByText('Согласовать запуск')).toBeVisible();
-  await user.selectOptions(screen.getByLabelText('Тариф'), 'team');
-  await user.selectOptions(screen.getByLabelText('Область сводки'), 'all');
+  await user.click(await screen.findByRole('combobox', { name: 'Тариф' }));
+  await user.click(screen.getByRole('option', { name: 'Team' }));
+  await user.click(await screen.findByRole('combobox', { name: 'Область сводки' }));
+  await user.click(screen.getByRole('option', { name: 'Все встречи команды' }));
   expect(counters()).toEqual(['1', '2', '1']);
 });
 
 test('при нулевом лимите можно читать данные и закрывать/открывать вопрос', async () => {
   const user = userEvent.setup();
   render(<Screen />);
-  await user.selectOptions(screen.getByLabelText('Тариф'), 'free');
-  await user.click(screen.getByLabelText('Показать исчерпанный лимит'));
+  await user.click(await screen.findByRole('combobox', { name: 'Тариф' }));
+  await user.click(screen.getByRole('option', { name: 'Free' }));
+  await user.click(screen.getByRole('checkbox', { name: 'Показать исчерпанный лимит' }));
   expect(screen.getByText(/Осталось разборов:/)).toHaveTextContent('0 из 3');
   expect(screen.getByText('Отправить смету')).toBeVisible();
   await user.click(screen.getByRole('button', { name: `Закрыть вопрос: ${question}` }));
@@ -67,9 +73,11 @@ test('смена области не удаляет статусы вопрос�
   const user = userEvent.setup();
   render(<Screen />);
   await user.click(screen.getByRole('button', { name: `Закрыть вопрос: ${question}` }));
-  await user.selectOptions(screen.getByLabelText('Область сводки'), 'm2');
+  await user.click(await screen.findByRole('combobox', { name: 'Область сводки' }));
+  await user.click(screen.getByRole('option', { name: 'Договор' }));
   expect(counters()).toEqual(['1', '0', '0']);
-  await user.selectOptions(screen.getByLabelText('Область сводки'), 'm1');
+  await user.click(await screen.findByRole('combobox', { name: 'Область сводки' }));
+  await user.click(screen.getByRole('option', { name: 'Смета' }));
   expect(counters()).toEqual(['0', '1', '0']);
   expect(screen.getByText('Закрытые вопросы (1)')).toBeVisible();
 });
@@ -100,7 +108,8 @@ test('в живом режиме с пустыми встречами Free не 
   };
   const { unmount } = render(<Screen context={{ basePath: '/', navigate, services: emptyServices, asOfDate: '2026-12-11' }} />);
   await screen.findByText('Поручений на эти даты нет.', {}, { timeout: 2000 }).catch(() => {});
-  await user.selectOptions(screen.getByLabelText('Тариф'), 'free');
+  await user.click(await screen.findByRole('combobox', { name: 'Тариф' }));
+  await user.click(screen.getByRole('option', { name: 'Free' }));
   expect(counters()).toEqual(['0', '0', '0']);
   unmount();
 
@@ -220,4 +229,27 @@ test('entry.tsx поддерживает и RemoteSlot v1 mount(element, context
     entry.unmount();
   });
   container.remove();
+});
+
+test.each(['owner', 'lead', 'member', 'viewer'] as const)('права роли %s в сводке', (role) => {
+  render(<Screen context={{ auth: { role }, navigate: jest.fn() }} />);
+  const editable = role === 'owner' || role === 'lead';
+  expect(screen.queryAllByRole('button', { name: /Закрыть вопрос/ })).toHaveLength(editable ? 1 : 0);
+  expect(screen.queryAllByRole('link', { name: 'В повестку' })).toHaveLength(editable ? 1 : 0);
+  expect(screen.queryAllByRole('combobox', { name: 'Тариф' })).toHaveLength(role === 'owner' ? 1 : 0);
+  expect(screen.queryAllByRole('checkbox')).toHaveLength(role === 'owner' ? 1 : 0);
+  expect(screen.getByRole('combobox', { name: 'Область сводки' })).toBeVisible();
+});
+
+test('401 от сервиса встреч передаётся хосту даже при успешной загрузке вопросов', async () => {
+  const onUnauthorized = jest.fn();
+  const services = {
+    listTasks: jest.fn().mockResolvedValue([]),
+    listQuestions: jest.fn().mockResolvedValue([]),
+    listMeetings: jest.fn().mockRejectedValue({ status: 401 }),
+    setQuestionStatus: jest.fn(),
+  };
+  render(<Screen context={{ services, onUnauthorized, auth: { role: 'viewer' } }} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Сессия истекла');
+  expect(onUnauthorized).toHaveBeenCalledTimes(1);
 });

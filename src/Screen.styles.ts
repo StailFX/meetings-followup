@@ -2,12 +2,6 @@ import { css, keyframes } from '@emotion/react';
 import styled from '@emotion/styled';
 import { followupTheme, type FollowupTheme } from './theme';
 
-const SELECT_CHEVRON =
-  "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4 6l4 4 4-4' stroke='%23103f36' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\")";
-
-const DETAILS_CHEVRON =
-  "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14' fill='none'%3E%3Cpath d='M5 3.25L8.75 7 5 10.75' stroke='%23526961' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\")";
-
 const transientProps = {
   shouldForwardProp: (prop: string) => prop !== 'as' && !prop.startsWith('$'),
 };
@@ -40,6 +34,8 @@ export const shimmer = keyframes`
 `;
 
 export const followupGlobalStyles = css`
+  html:has(.rf-screen:not(.rf-embedded)) { scrollbar-gutter: stable; }
+
   .rf-screen,
   .rf-screen * {
     box-sizing: border-box;
@@ -323,89 +319,28 @@ export const ControlPanel = styled.div`
   ${({ theme }) => {
     const t = resolveTheme(theme);
     return css`
-      display: flex;
-      flex-wrap: wrap;
-      align-items: flex-end;
-      gap: 14px 16px;
+      display: grid;
+      position: relative;
+      z-index: 1;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: end;
+      gap: 10px 16px;
+
+      > :only-child, > :first-child:has(+ p) {
+        grid-column: 1 / -1;
+      }
+      > button { justify-self: start; }
       margin-bottom: 20px;
       padding: 16px 18px;
       border: 1px solid ${t.line};
       border-radius: 15px;
       background: ${t.surface};
       box-shadow: ${t.shadows.sm};
-      animation: ${fadeUp} 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+      animation: ${fadeUp} 240ms cubic-bezier(0.2, 0, 0, 1) both;
 
       @media (max-width: 760px) {
         padding: 14px;
-      }
-    `;
-  }}
-`;
-
-export const ControlField = styled.label`
-  ${({ theme }) => {
-    const t = resolveTheme(theme);
-    return css`
-      display: grid;
-      gap: 6px;
-      color: ${t.muted};
-      font-size: 12px;
-      font-weight: 600;
-      letter-spacing: 0.01em;
-      flex: 1 1 200px;
-      min-width: 0;
-
-      @media (max-width: 520px) {
-        flex: 1 1 100%;
-      }
-    `;
-  }}
-`;
-
-export const StyledSelect = styled.select`
-  ${({ theme }) => {
-    const t = resolveTheme(theme);
-    return css`
-      appearance: none;
-      -webkit-appearance: none;
-      font-family: inherit;
-      font-size: 14px;
-      font-weight: 500;
-      line-height: 1.35;
-      color: ${t.ink};
-      min-height: 42px;
-      padding: 9px 38px 9px 13px;
-      width: 100%;
-      background-color: ${t.surfaceSoft};
-      background-image: ${SELECT_CHEVRON};
-      background-repeat: no-repeat;
-      background-position: right 12px center;
-      background-size: 16px 16px;
-      border: 1.5px solid #cfd9d2;
-      border-radius: 10px;
-      cursor: pointer;
-      transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
-
-      &:hover:not(:disabled) {
-        background-color: ${t.surface};
-        border-color: #9cb3a6;
-      }
-
-      &:focus {
-        outline: none;
-        background-color: ${t.surface};
-        border-color: ${t.pine};
-        box-shadow: 0 0 0 3.5px rgba(16, 63, 54, 0.12);
-      }
-
-      &:disabled {
-        opacity: 0.62;
-        cursor: not-allowed;
-        background-color: #f2f4ef;
-      }
-
-      @media (max-width: 760px) {
-        font-size: 16px;
+        grid-template-columns: minmax(0, 1fr);
       }
     `;
   }}
@@ -418,13 +353,7 @@ export const ControlHint = styled.p`
       color: ${t.muted};
       font-size: 13px;
       line-height: 1.45;
-      flex: 2 1 220px;
-      align-self: center;
-      padding-top: 16px;
-
-      @media (max-width: 900px) {
-        padding-top: 0;
-      }
+      grid-column: 1 / -1;
     `;
   }}
 `;
@@ -435,7 +364,7 @@ export const KpiGrid = styled.div`
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
   margin-bottom: 22px;
-  animation: ${fadeUp} 220ms cubic-bezier(0.22, 1, 0.36, 1) 40ms both;
+  animation: ${fadeUp} 240ms cubic-bezier(0.2, 0, 0, 1) 40ms both;
 
   @media (max-width: 520px) {
     gap: 8px;
@@ -537,6 +466,10 @@ export const KpiCard = styled('div', transientProps)<{
           font-size: 11.5px;
         }
       }
+
+      @media (max-width: 360px) {
+        padding-inline: 5px;
+      }
     `;
   }}
 `;
@@ -547,7 +480,7 @@ export const ColumnsGrid = styled.div`
   grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
   gap: 20px;
   align-items: start;
-  animation: ${fadeUp} 220ms cubic-bezier(0.22, 1, 0.36, 1) 80ms both;
+  animation: ${fadeUp} 240ms cubic-bezier(0.2, 0, 0, 1) 80ms both;
 
   @media (max-width: 900px) {
     grid-template-columns: minmax(0, 1fr);
@@ -583,7 +516,9 @@ export const SectionCard = styled.section`
   }}
 `;
 
-export const TariffCard = styled(SectionCard)``;
+export const TariffCard = styled(SectionCard)`
+  > .rf-quota-progress { margin-block: 10px 14px; }
+`;
 
 export const ErrorCard = styled.div`
   ${({ theme }) => {
@@ -726,39 +661,6 @@ export const StatusPill = styled.span`
   }}
 `;
 
-export const ActionLink = styled.a`
-  ${({ theme }) => {
-    const t = resolveTheme(theme);
-    return css`
-      display: inline-flex;
-      align-items: center;
-      gap: 3px;
-      color: ${t.pine};
-      font-size: 13px;
-      font-weight: 600;
-      text-decoration: underline;
-      text-decoration-color: rgba(16, 63, 54, 0.34);
-      text-underline-offset: 3px;
-      padding: 4px 8px;
-      margin: -4px -8px;
-      border-radius: 7px;
-      transition: background-color 150ms ease, color 150ms ease, text-decoration-color 150ms ease;
-
-      &:hover {
-        background: rgba(16, 63, 54, 0.07);
-        color: ${t.pineDeep};
-        text-decoration-color: ${t.pine};
-      }
-
-      &:focus-visible {
-        outline: 2.5px solid ${t.pine};
-        outline-offset: 2px;
-        box-shadow: 0 0 0 4px rgba(16, 63, 54, 0.14);
-      }
-    `;
-  }}
-`;
-
 export const Badge = styled('span', transientProps)<{ $tone: 'danger' | 'wait' | 'done' }>`
   ${({ $tone }) => {
     const palette =
@@ -794,131 +696,6 @@ export const Badge = styled('span', transientProps)<{ $tone: 'danger' | 'wait' |
 `;
 
 /* Tactile Buttons */
-export const ActionButton = styled('button', transientProps)<{
-  $variant?: 'primary' | 'secondary';
-}>`
-  ${({ theme, $variant = 'primary' }) => {
-    const t = resolveTheme(theme);
-    const isSecondary = $variant === 'secondary';
-    return css`
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      font-family: inherit;
-      font-size: 13px;
-      font-weight: 600;
-      line-height: 1.35;
-      min-height: 38px;
-      background: ${isSecondary ? t.surface : t.pine};
-      color: ${isSecondary ? t.pine : '#ffffff'};
-      padding: 8px 15px;
-      border: 1px solid ${isSecondary ? t.lineStrong : t.pine};
-      border-radius: 10px;
-      cursor: pointer;
-      box-shadow: ${isSecondary
-        ? '0 1px 2px rgba(16, 63, 54, 0.04)'
-        : '0 1px 2px rgba(16, 63, 54, 0.14)'};
-      transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms ease,
-        box-shadow 150ms ease, border-color 150ms ease;
-
-      &:hover:not(:disabled) {
-        background: ${isSecondary ? '#f1f6ee' : t.pineHover};
-        border-color: ${isSecondary ? 'rgba(16, 63, 54, 0.32)' : t.pineHover};
-        transform: translateY(-1px);
-        box-shadow: ${isSecondary
-          ? '0 4px 10px -3px rgba(16, 63, 54, 0.12)'
-          : '0 4px 12px -2px rgba(16, 63, 54, 0.24)'};
-      }
-
-      &:active:not(:disabled) {
-        transform: scale(0.985);
-        box-shadow: 0 1px 2px rgba(16, 63, 54, 0.14);
-      }
-
-      &:disabled {
-        opacity: 0.6;
-        cursor: wait;
-      }
-
-      &:focus-visible {
-        outline: 2.5px solid ${t.pine};
-        outline-offset: 2px;
-        box-shadow: 0 0 0 4px rgba(16, 63, 54, 0.14);
-      }
-    `;
-  }}
-`;
-
-/* Closed Questions Details */
-export const ClosedDetails = styled.details`
-  ${({ theme }) => {
-    const t = resolveTheme(theme);
-    return css`
-      border-top: 1px solid rgba(16, 63, 54, 0.08);
-      padding-top: 12px;
-      margin-top: 8px;
-
-      & > summary {
-        display: inline-flex;
-        align-items: center;
-        gap: 7px;
-        list-style: none;
-        color: ${t.muted};
-        font-size: 13px;
-        font-weight: 600;
-        cursor: pointer;
-        padding: 7px 10px;
-        margin: 0 -10px;
-        border-radius: 9px;
-        transition: background-color 150ms ease, color 150ms ease;
-
-        &::-webkit-details-marker {
-          display: none;
-        }
-
-        &::before {
-          content: '';
-          width: 14px;
-          height: 14px;
-          flex-shrink: 0;
-          background-image: ${DETAILS_CHEVRON};
-          background-repeat: no-repeat;
-          background-position: center;
-          background-size: 14px 14px;
-          transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
-        }
-
-        &:hover {
-          background: rgba(16, 63, 54, 0.05);
-          color: ${t.ink};
-        }
-
-        &:focus-visible {
-          outline: 2.5px solid ${t.pine};
-          outline-offset: 2px;
-          box-shadow: 0 0 0 4px rgba(16, 63, 54, 0.14);
-        }
-
-        @media (max-width: 760px) {
-          margin: 0 -6px;
-          padding: 7px 6px;
-        }
-      }
-
-      &[open] > summary {
-        margin-bottom: 10px;
-        color: ${t.ink};
-
-        &::before {
-          transform: rotate(90deg);
-        }
-      }
-    `;
-  }}
-`;
-
-/* Empty, Warning, Footer */
 export const EmptyText = styled.p`
   ${({ theme }) => {
     const t = resolveTheme(theme);
@@ -978,66 +755,6 @@ export const QuotaLine = styled.p`
       font-size: 14px;
       color: ${t.ink};
       font-variant-numeric: tabular-nums;
-    `;
-  }}
-`;
-
-export const ProgressTrack = styled.div`
-  width: 100%;
-  height: 9px;
-  margin: 12px 0 16px;
-  background: #e9efe7;
-  border-radius: 999px;
-  overflow: hidden;
-  border: 1px solid rgba(16, 63, 54, 0.06);
-`;
-
-export const ProgressFill = styled('div', transientProps)<{ $full?: boolean }>`
-  ${({ theme, $full }) => {
-    const t = resolveTheme(theme);
-    return css`
-      height: 100%;
-      border-radius: 999px;
-      background: ${$full ? t.coral : t.pine};
-      transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1), background-color 200ms ease;
-    `;
-  }}
-`;
-
-export const QuotaToggle = styled.label`
-  ${({ theme }) => {
-    const t = resolveTheme(theme);
-    return css`
-      display: inline-flex;
-      gap: 9px;
-      align-items: center;
-      font-size: 13px;
-      font-weight: 500;
-      color: ${t.ink};
-      cursor: pointer;
-      min-height: 36px;
-      padding: 4px 8px;
-      margin: 0 -8px;
-      border-radius: 8px;
-      transition: background-color 150ms ease;
-
-      &:hover {
-        background: rgba(16, 63, 54, 0.05);
-      }
-
-      input {
-        accent-color: ${t.pine};
-        width: 17px;
-        height: 17px;
-        flex-shrink: 0;
-        cursor: pointer;
-
-        &:focus-visible {
-          outline: 2.5px solid ${t.pine};
-          outline-offset: 2px;
-          box-shadow: 0 0 0 4px rgba(16, 63, 54, 0.14);
-        }
-      }
     `;
   }}
 `;

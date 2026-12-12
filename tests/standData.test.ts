@@ -161,3 +161,14 @@ test('если sessionStorage недоступен, sessionToken хранитс�
     headers: { 'X-Replica-Session': 'mem-tok' },
   });
 });
+
+test.each(['/runs', '/tasks', '/questions'])('401 на %s передаётся хосту без создания сессии', async (path) => {
+  const onUnauthorized = jest.fn();
+  const fetcher = jest.fn(async (url: RequestInfo | URL) =>
+    String(url).endsWith(path) ? response({}, 401) : response({ tasks: [], questions: [], runs: [] }),
+  );
+  const client = createStandClient({ fetcher, hostSession: true, onUnauthorized });
+  await expect(client.load()).rejects.toThrow('Сессия истекла');
+  expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/session'))).toBe(false);
+});

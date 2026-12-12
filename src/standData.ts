@@ -35,6 +35,8 @@ export type StandClientOptions = {
   fetcher?: typeof fetch;
   apiBaseUrl?: string;
   includeRuns?: boolean;
+  hostSession?: boolean;
+  onUnauthorized?: () => void;
 };
 
 export type SetQuestionStatusCommand = {
@@ -207,6 +209,8 @@ export function createStandClient(
   const crossOrigin = isCrossOrigin(apiBase);
   const includeRuns = options.includeRuns ?? !positionalFetcher;
 
+  class SessionExpired extends Error {}
+  let unauthorized = false;
   let session: Promise<void> | undefined;
   let memorySessionToken: string | null = null;
 
@@ -246,6 +250,13 @@ export function createStandClient(
     }
 
     const response = await fetcher(url, init);
+    if (response.status === 401) {
+      if (!unauthorized && !params.signal?.aborted) {
+        unauthorized = true;
+        options.onUnauthorized?.();
+      }
+      throw new SessionExpired('Сессия истекла. Войдите снова.');
+    }
     if (!response.ok) {
       let detail = '';
       try {
@@ -270,6 +281,7 @@ export function createStandClient(
   }
 
   function ensureSession() {
+    if (options.hostSession) return Promise.resolve();
     if (!session) {
       session = request('/session')
         .then((value) => {
@@ -293,7 +305,7 @@ export function createStandClient(
       const payload = await request('/runs', { signal });
       return parseRunsPayload(payload);
     } catch (error: unknown) {
-      if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) {
+      if (error instanceof SessionExpired || signal?.aborted || (error instanceof Error && error.name === 'AbortError')) {
         throw error;
       }
       return { meetings: [], usedRunsCount: 0 };
