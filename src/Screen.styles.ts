@@ -323,6 +323,8 @@ export const ModeBadge = styled('span', transientProps)<{ $tone?: 'team' | 'sand
       @container (max-width: 540px) {
         padding: 2px 8px;
         font-size: 11px;
+        line-height: 1.5;
+        margin-block: -4px;
       }
 
       &::before {
