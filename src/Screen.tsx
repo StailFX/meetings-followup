@@ -74,10 +74,12 @@ function loadDemoQuestions(): Question[] {
 function NavLink({
   path,
   context,
+  className = 'rf-link',
   children,
 }: {
   path: string;
   context?: FollowupContext;
+  className?: string;
   children: ReactNode;
 }) {
   function onClick(event: MouseEvent<HTMLAnchorElement>) {
@@ -96,9 +98,100 @@ function NavLink({
     context.navigate(path);
   }
   return (
-    <a className="rf-link" href={appHref(context?.basePath, path)} onClick={onClick}>
+    <a className={className} href={appHref(context?.basePath, path)} onClick={onClick}>
       {children}
     </a>
+  );
+}
+
+function StandaloneTopBar({ context }: { context?: FollowupContext }) {
+  if (context?.embedded) return null;
+  const brojs = !context?.navigate && isBrojsHost();
+  const intakeHref = brojs ? '/meetings-intake' : appHref(context?.basePath, '/');
+  const boardHref = brojs ? '/meetings-intake#/board' : appHref(context?.basePath, '/board');
+
+  return (
+    <nav className="rf-topbar" aria-label="Навигация Реплики">
+      {context?.navigate ? (
+        <NavLink path="/" context={context} className="rf-brand">
+          <span className="rf-brand-mark" aria-hidden="true">R</span>
+          <span>Реплика</span>
+        </NavLink>
+      ) : (
+        <a className="rf-brand" href={intakeHref}>
+          <span className="rf-brand-mark" aria-hidden="true">R</span>
+          <span>Реплика</span>
+        </a>
+      )}
+      <div className="rf-topnav">
+        {context?.navigate ? (
+          <>
+            <NavLink path="/" context={context} className="rf-topnav-link">
+              Разбор встреч
+            </NavLink>
+            <NavLink path="/board" context={context} className="rf-topnav-link">
+              Доска задач
+            </NavLink>
+          </>
+        ) : (
+          <>
+            <a className="rf-topnav-link" href={intakeHref}>
+              Разбор встреч
+            </a>
+            <a className="rf-topnav-link" href={boardHref}>
+              Доска задач
+            </a>
+          </>
+        )}
+        <span className="rf-topnav-link rf-topnav-active" aria-current="page">
+          Сводка
+        </span>
+      </div>
+    </nav>
+  );
+}
+
+function FollowupSkeleton() {
+  return (
+    <div role="status" aria-busy="true" className="rf-skeleton">
+      <span className="rf-sr-only">Загружаем сводку…</span>
+      <div className="rf-metrics" aria-hidden="true">
+        {[0, 1, 2].map((index) => (
+          <div key={index} className="rf-metric">
+            <span className="rf-skeleton-block rf-skeleton-num" />
+            <span className="rf-skeleton-block rf-skeleton-label" />
+          </div>
+        ))}
+      </div>
+      <div className="rf-columns" aria-hidden="true">
+        <div className="rf-stack">
+          {[0, 1].map((panel) => (
+            <div key={panel} className="rf-panel">
+              <span className="rf-skeleton-block rf-skeleton-title" />
+              {[0, 1].map((item) => (
+                <div key={item} className="rf-skeleton-item">
+                  <span className="rf-skeleton-block rf-skeleton-line-lg" />
+                  <span className="rf-skeleton-block rf-skeleton-line-md" />
+                  <span className="rf-skeleton-block rf-skeleton-line-sm" />
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+        <div className="rf-stack">
+          <div className="rf-panel">
+            <span className="rf-skeleton-block rf-skeleton-title" />
+            {[0, 1].map((item) => (
+              <div key={item} className="rf-skeleton-item">
+                <span className="rf-skeleton-block rf-skeleton-line-sm" />
+                <span className="rf-skeleton-block rf-skeleton-line-lg" />
+                <span className="rf-skeleton-block rf-skeleton-line-md" />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -360,17 +453,25 @@ function FollowupView({
   }
 
   const badgeText =
-    context?.badgeLabel ?? (sandbox ? 'Песочница' : live ? 'Живые данные' : 'Демо');
+    context?.badgeLabel ?? (sandbox ? 'Песочница' : live ? 'Команда' : 'Демо');
+
+  const badgeToneClass = sandbox
+    ? ' rf-demo-badge-sandbox'
+    : !live
+      ? ' rf-demo-badge-demo'
+      : '';
 
   const footerText = sandbox
     ? 'Локальная песочница · Изменения сохраняются только в этом браузере и не синхронизируются с сервером.'
     : isStand
       ? `Данные стенда · ${timeZone} · Для новых данных нажмите «Обновить сводку».`
       : live
-        ? 'Общие данные команды из PostgreSQL · Изменения вопросов и поручений синхронизируются между вкладками.'
-        : `Тестовые данные · ${timeZone} · Статусы вопросов сохраняются в этом браузере для этого адреса. После обновления демотариф возвращается к Team, область — ко всем встречам.`;
+        ? 'Общее пространство команды · изменения обновляются автоматически.'
+        : `Тестовые данные · ${timeZone} · Статусы вопросов сохраняются в этом браузере для этого адреса. После обновления тариф возвращается к Team, область — ко всем встречам.`;
 
   const Tag = context?.embedded ? 'section' : 'main';
+  const progressPercent =
+    access.limit > 0 ? Math.min(100, Math.round((access.used / access.limit) * 100)) : 0;
 
   return (
     <Tag
@@ -379,6 +480,7 @@ function FollowupView({
     >
       <style>{screenStyles}</style>
       <div className="rf-content">
+        <StandaloneTopBar context={context} />
         <header className="rf-header">
           <div>
             <p className="rf-eyebrow">Реплика / Контроль поручений</p>
@@ -388,7 +490,7 @@ function FollowupView({
               {services ? '' : ', Москва'}
             </p>
           </div>
-          <span className="rf-demo-badge">{badgeText}</span>
+          <span className={`rf-demo-badge${badgeToneClass}`}>{badgeText}</span>
         </header>
         {storageWarning && (
           <p className="rf-warning" role="alert">
@@ -407,7 +509,7 @@ function FollowupView({
         <div className="rf-controls">
           {!isStand && (
             <label>
-              Демонстрационный тариф
+              Тариф
               <select value={plan} onChange={(event) => setPlan(event.target.value as DemoPlan)}>
                 <option value="free">Free</option>
                 <option value="team">Team</option>
@@ -449,21 +551,23 @@ function FollowupView({
           )}
         </div>
         {loading ? (
-          <p role="status" className="rf-panel">
-            Загружаем сводку…
-          </p>
+          <FollowupSkeleton />
         ) : (
           <>
             <div className="rf-metrics" aria-label="Показатели сводки">
-              <div className="rf-metric">
+              <div className={`rf-metric${overdue.length > 0 ? ' rf-metric-danger' : ''}`}>
                 <strong>{overdue.length}</strong>
                 <span>Просрочено</span>
               </div>
-              <div className="rf-metric">
+              <div className="rf-metric rf-metric-pine">
                 <strong>{upcoming.length}</strong>
                 <span>В ближайшие 7 дней</span>
               </div>
-              <div className="rf-metric" aria-live="polite" aria-atomic="true">
+              <div
+                className={`rf-metric${openQuestions.length > 0 ? ' rf-metric-warn' : ''}`}
+                aria-live="polite"
+                aria-atomic="true"
+              >
                 <strong>{openQuestions.length}</strong>
                 <span>Открытые вопросы</span>
               </div>
@@ -588,12 +692,19 @@ function FollowupView({
                     <p className="rf-quota" aria-live="polite">
                       Осталось разборов: <strong>{access.remaining}</strong> из {access.limit}
                     </p>
-                    <progress
-                      className="rf-progress"
-                      value={access.used}
-                      max={access.limit}
+                    <div
+                      className="rf-progress-track"
+                      role="progressbar"
                       aria-label="Использованные разборы"
-                    />
+                      aria-valuenow={access.used}
+                      aria-valuemin={0}
+                      aria-valuemax={access.limit}
+                    >
+                      <div
+                        className={`rf-progress-fill${access.remaining === 0 ? ' rf-progress-fill-full' : ''}`}
+                        style={{ width: `${progressPercent}%` }}
+                      />
+                    </div>
                     <label className="rf-quota-toggle">
                       <input
                         type="checkbox"
@@ -609,8 +720,7 @@ function FollowupView({
                       </p>
                     )}
                     <p className="rf-demo-note">
-                      Демонстрация тарифов и расхода. Цена Team — гипотеза для пилота; оплата не
-                      подключена.
+                      Пилотный режим · оплата пока не подключена.
                     </p>
                   </section>
                 )}
@@ -691,16 +801,23 @@ function StandScreen({ context }: { context?: FollowupContext }) {
     >
       <style>{screenStyles}</style>
       <div className="rf-content">
-        <h1>Сводка команды</h1>
+        <StandaloneTopBar context={context} />
+        <header className="rf-header">
+          <div>
+            <p className="rf-eyebrow">Реплика / Контроль поручений</p>
+            <h1>Сводка команды</h1>
+          </div>
+          <span className="rf-demo-badge">{context?.badgeLabel ?? 'Команда'}</span>
+        </header>
         {state.kind === 'loading' ? (
-          <p role="status">Загрузка сводки…</p>
+          <FollowupSkeleton />
         ) : (
-          <>
+          <div className="rf-panel rf-error-card">
             <p role="alert">{state.message}</p>
             <button className="rf-button" type="button" onClick={refresh}>
               Повторить загрузку
             </button>
-          </>
+          </div>
         )}
       </div>
     </Tag>

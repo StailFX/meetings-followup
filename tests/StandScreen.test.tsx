@@ -33,7 +33,7 @@ test('серверный вопрос и ссылка; pending исключён;
   expect(screen.getByRole('option', { name: 'meeting-1' })).toBeInTheDocument();
   expect(screen.getByRole('option', { name: 'meeting-2' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /Закрыть/ })).not.toBeInTheDocument();
-  expect(screen.queryByText('Демонстрационный тариф')).not.toBeInTheDocument();
+  expect(screen.queryByText('Тариф')).not.toBeInTheDocument();
   expect(setItem).not.toHaveBeenCalled();
   await user.selectOptions(screen.getByLabelText('Область сводки'), 'meeting-1');
   expect(screen.queryByText('Вопрос со стенда')).not.toBeInTheDocument();

@@ -20,7 +20,7 @@ test('Team показывает общий обзор и остаток 30 ра�
 test('Free исключает общий обзор и показывает только выбранную встречу', async () => {
   const user = userEvent.setup();
   render(<Screen />);
-  await user.selectOptions(screen.getByLabelText('Демонстрационный тариф'), 'free');
+  await user.selectOptions(screen.getByLabelText('Тариф'), 'free');
   expect(screen.getByRole('heading', { name: 'Сводка встречи' })).toBeVisible();
   expect(screen.queryByRole('option', { name: 'Все встречи команды' })).not.toBeInTheDocument();
   expect(counters()).toEqual(['0', '1', '1']);
@@ -32,7 +32,7 @@ test('Free исключает общий обзор и показывает то
   await user.selectOptions(screen.getByLabelText('Область сводки'), 'm3');
   expect(counters()).toEqual(['0', '1', '0']);
   expect(screen.getByText('Согласовать запуск')).toBeVisible();
-  await user.selectOptions(screen.getByLabelText('Демонстрационный тариф'), 'team');
+  await user.selectOptions(screen.getByLabelText('Тариф'), 'team');
   await user.selectOptions(screen.getByLabelText('Область сводки'), 'all');
   expect(counters()).toEqual(['1', '2', '1']);
 });
@@ -40,7 +40,7 @@ test('Free исключает общий обзор и показывает то
 test('при нулевом лимите можно читать данные и закрывать/открывать вопрос', async () => {
   const user = userEvent.setup();
   render(<Screen />);
-  await user.selectOptions(screen.getByLabelText('Демонстрационный тариф'), 'free');
+  await user.selectOptions(screen.getByLabelText('Тариф'), 'free');
   await user.click(screen.getByLabelText('Показать исчерпанный лимит'));
   expect(screen.getByText(/Осталось разборов:/)).toHaveTextContent('0 из 3');
   expect(screen.getByText('Отправить смету')).toBeVisible();
@@ -100,7 +100,7 @@ test('в живом режиме с пустыми встречами Free не 
   };
   const { unmount } = render(<Screen context={{ basePath: '/', navigate, services: emptyServices, asOfDate: '2026-12-11' }} />);
   await screen.findByText('Поручений на эти даты нет.', {}, { timeout: 2000 }).catch(() => {});
-  await user.selectOptions(screen.getByLabelText('Демонстрационный тариф'), 'free');
+  await user.selectOptions(screen.getByLabelText('Тариф'), 'free');
   expect(counters()).toEqual(['0', '0', '0']);
   unmount();
 
@@ -155,7 +155,7 @@ test('в живом режиме с пустыми встречами Free не 
   }));
 });
 
-test('режим песочницы показывает бейдж «Песочница» и футер песочницы вместо «Живые данные»', async () => {
+test('режим песочницы показывает бейдж «Песочница» и футер песочницы вместо «Команда»', async () => {
   const sandboxServices = {
     listMeetings: jest.fn().mockResolvedValue([]),
     listTasks: jest.fn().mockResolvedValue([]),
@@ -166,13 +166,32 @@ test('режим песочницы показывает бейдж «Песоч
     <Screen context={{ basePath: '/', services: sandboxServices, sandbox: true, embedded: true }} />,
   );
   expect(await screen.findByText('Песочница')).toBeVisible();
+  expect(screen.queryByText('Команда')).not.toBeInTheDocument();
   expect(screen.queryByText('Живые данные')).not.toBeInTheDocument();
   expect(screen.getByText(/Локальная песочница/)).toBeVisible();
   expect(screen.queryByRole('main')).not.toBeInTheDocument();
+  expect(screen.queryByRole('navigation', { name: 'Навигация Реплики' })).not.toBeInTheDocument();
   unmount();
 
   render(<Screen context={{ basePath: '/', services: sandboxServices }} />);
-  expect(await screen.findByText('Живые данные')).toBeVisible();
+  expect(await screen.findByText('Команда')).toBeVisible();
+  expect(screen.getByText('Общее пространство команды · изменения обновляются автоматически.')).toBeVisible();
+  expect(screen.getByText('Пилотный режим · оплата пока не подключена.')).toBeVisible();
+  expect(document.querySelectorAll('main')).toHaveLength(1);
+  expect(screen.getByRole('navigation', { name: 'Навигация Реплики' })).toBeVisible();
+});
+
+test('во время загрузки отображается доступный скелетон со статусом «Загружаем сводку…»', () => {
+  const pendingServices = {
+    listMeetings: jest.fn(() => new Promise<never>(() => {})),
+    listTasks: jest.fn(() => new Promise<never>(() => {})),
+    listQuestions: jest.fn(() => new Promise<never>(() => {})),
+    setQuestionStatus: jest.fn(),
+  };
+  render(<Screen context={{ basePath: '/', services: pendingServices }} />);
+  const status = screen.getByRole('status');
+  expect(status).toHaveTextContent('Загружаем сводку…');
+  expect(status).toHaveAttribute('aria-busy', 'true');
 });
 
 test('entry.tsx поддерживает и RemoteSlot v1 mount(element, context), и BroJS fire.app mount(Component, element)', async () => {
