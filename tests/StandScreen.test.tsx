@@ -30,12 +30,13 @@ test('серверный вопрос и ссылка; pending исключён;
   expect(await screen.findByText('Вопрос со стенда')).toBeVisible();
   expect(screen.queryByText('Поручение со стенда')).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'К исходной реплике' })).toHaveAttribute('href', '/?runId=run-2&segmentId=s3');
+  await user.click(await screen.findByRole('combobox', { name: 'Область сводки' }));
   expect(screen.getByRole('option', { name: 'meeting-1' })).toBeInTheDocument();
   expect(screen.getByRole('option', { name: 'meeting-2' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /Закрыть/ })).not.toBeInTheDocument();
   expect(screen.queryByText('Тариф')).not.toBeInTheDocument();
   expect(setItem).not.toHaveBeenCalled();
-  await user.selectOptions(screen.getByLabelText('Область сводки'), 'meeting-1');
+  await user.click(screen.getByRole('option', { name: 'meeting-1' }));
   expect(screen.queryByText('Вопрос со стенда')).not.toBeInTheDocument();
 });
 
@@ -62,11 +63,12 @@ test('обновление сохраняет выбранную встречу 
   const user = userEvent.setup();
   render(<Screen mode="stand" />);
 
-  await user.selectOptions(await screen.findByLabelText('Область сводки'), 'meeting-1');
+  await user.click(await screen.findByRole('combobox', { name: 'Область сводки' }));
+  await user.click(screen.getByRole('option', { name: 'meeting-1' }));
   api.setTasks([{ ...task, assignmentState: 'accepted' }]);
   await user.click(screen.getByRole('button', { name: 'Обновить сводку' }));
 
-  expect(await screen.findByLabelText('Область сводки')).toHaveValue('meeting-1');
+  expect(await screen.findByRole('combobox', { name: 'Область сводки' })).toHaveTextContent('meeting-1');
   expect(screen.getByText('Поручение со стенда')).toBeVisible();
   expect(screen.queryByText('Вопрос со стенда')).not.toBeInTheDocument();
 });
@@ -76,18 +78,20 @@ test('обновление очищает выбор, если встреча и
   const user = userEvent.setup();
   render(<Screen mode="stand" />);
 
-  await user.selectOptions(await screen.findByLabelText('Область сводки'), 'meeting-1');
+  await user.click(await screen.findByRole('combobox', { name: 'Область сводки' }));
+  await user.click(screen.getByRole('option', { name: 'meeting-1' }));
   api.setTasks([]);
   await user.click(screen.getByRole('button', { name: 'Обновить сводку' }));
 
-  expect(await screen.findByLabelText('Область сводки')).toHaveValue('all');
+  expect(await screen.findByRole('combobox', { name: 'Область сводки' })).toHaveTextContent('Все встречи команды');
   expect(screen.getByText('Вопрос со стенда')).toBeVisible();
 
   api.setTasks([task]);
   await user.click(screen.getByRole('button', { name: 'Обновить сводку' }));
 
+  await user.click(await screen.findByRole('combobox', { name: 'Область сводки' }));
   await screen.findByRole('option', { name: 'meeting-1' });
-  expect(screen.getByLabelText('Область сводки')).toHaveValue('all');
+  expect(screen.getByRole('combobox', { name: 'Область сводки' })).toHaveTextContent('Все встречи команды');
 });
 
 test('ошибка загрузки видна; повтор восстанавливает экран без демоданных', async () => {
@@ -105,6 +109,7 @@ test('пустые списки дают нулевую сводку и толь
   const api = installApi(); api.setTasks([]); api.setQuestions([]);
   render(<Screen mode="stand" />);
   await screen.findByRole('button', { name: 'Обновить сводку' });
+  await userEvent.setup().click(screen.getByRole('combobox'));
   expect(screen.getAllByRole('option')).toHaveLength(1);
   expect(screen.getByText('Открытых вопросов в выбранной области нет.')).toBeVisible();
   expect(screen.getAllByText('0')).toHaveLength(3);
@@ -154,8 +159,20 @@ test('стенд с dueDate: null, /api/runs и revision вопроса позв
 
   render(<Screen mode="stand" />);
   expect(await screen.findByText('Серверный вопрос')).toBeVisible();
+  await user.click(await screen.findByRole('combobox', { name: 'Область сводки' }));
   expect(screen.getByRole('option', { name: 'Еженедельная планёрка' })).toBeInTheDocument();
+  await user.keyboard('{Escape}');
   expect(screen.getByRole('link', { name: 'К цитате ↗' })).toHaveAttribute('href', '/sources/m1/segments/seg-1');
   await user.click(screen.getByRole('button', { name: 'Закрыть вопрос: Серверный вопрос' }));
   expect(await screen.findByText('Закрытые вопросы (1)')).toBeVisible();
+});
+
+test('сессия хоста не заменяется анонимной, параллельные 401 дают один сигнал', async () => {
+  const onUnauthorized = jest.fn();
+  const fetcher = jest.fn(async (_url: RequestInfo | URL) => ({ ok: false, status: 401 } as Response));
+  globalThis.fetch = fetcher;
+  render(<Screen mode="stand" context={{ auth: { role: 'lead' }, onUnauthorized }} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Сессия истекла');
+  expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual(['/api/tasks', '/api/questions', '/api/runs']);
 });

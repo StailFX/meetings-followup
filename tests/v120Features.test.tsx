@@ -67,16 +67,17 @@ describe('Live monetization usage quota', () => {
     expect(progress).toHaveAttribute('aria-valuemax', '30');
 
     // Override чекбоксом «Показать исчерпанный лимит»
-    await user.click(screen.getByLabelText('Показать исчерпанный лимит'));
+    await user.click(screen.getByRole('checkbox', { name: 'Показать исчерпанный лимит' }));
     expect(screen.getByText(/Осталось разборов:/)).toHaveTextContent('0 из 30');
     expect(screen.getByRole('status')).toHaveTextContent('Лимит разборов исчерпан');
 
     // Снятие override возвращает живой остаток 27 из 30
-    await user.click(screen.getByLabelText('Показать исчерпанный лимит'));
+    await user.click(screen.getByRole('checkbox', { name: 'Показать исчерпанный лимит' }));
     expect(screen.getByText(/Осталось разборов:/)).toHaveTextContent('27 из 30');
 
     // На Free при 3 встречах лимит 3 из 3 исчерпан
-    await user.selectOptions(screen.getByLabelText('Тариф'), 'free');
+    await user.click(await screen.findByRole('combobox', { name: 'Тариф' }));
+    await user.click(screen.getByRole('option', { name: 'Free' }));
     expect(screen.getByText(/Осталось разборов:/)).toHaveTextContent('0 из 3');
   });
 
