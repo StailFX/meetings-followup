@@ -1,0 +1,136 @@
+import {
+  BROJS_VIRTUAL_MODULE_URL,
+  DEFAULT_BROJS_API_BASE,
+  loadBrojsRuntime,
+  resolveBooleanFeature,
+  resolveSafeApiBaseUrl,
+} from '../src/brojsRuntime';
+
+describe('resolveBooleanFeature', () => {
+  test('query override ?ff_<key> имеет приоритет над значением из BroJS', () => {
+    expect(resolveBooleanFeature('monetization', { on: true, value: 'true' }, '?ff_monetization=0')).toBe(false);
+    expect(resolveBooleanFeature('monetization', true, '?ff_monetization=false')).toBe(false);
+    expect(resolveBooleanFeature('monetization', true, '?ff_monetization=off')).toBe(false);
+    expect(resolveBooleanFeature('monetization', { on: false }, '?ff_monetization=1')).toBe(true);
+    expect(resolveBooleanFeature('monetization', false, '?ff_monetization=true')).toBe(true);
+    expect(resolveBooleanFeature('monetization', false, '?ff_monetization=on')).toBe(true);
+  });
+
+  test('корректно разбирает объект BroJS { on, value }', () => {
+    expect(resolveBooleanFeature('monetization', { on: false }, '')).toBe(false);
+    expect(resolveBooleanFeature('monetization', { on: false, value: 'true' }, '')).toBe(false);
+    expect(resolveBooleanFeature('monetization', { on: true, value: 'false' }, '')).toBe(false);
+    expect(resolveBooleanFeature('monetization', { on: true, value: '0' }, '')).toBe(false);
+    expect(resolveBooleanFeature('monetization', { on: true, value: 'off' }, '')).toBe(false);
+    expect(resolveBooleanFeature('monetization', { on: true, value: 'no' }, '')).toBe(false);
+    expect(resolveBooleanFeature('monetization', { on: true, value: 'true' }, '')).toBe(true);
+    expect(resolveBooleanFeature('monetization', { on: true, value: '1' }, '')).toBe(true);
+    expect(resolveBooleanFeature('monetization', { on: true, value: 'on' }, '')).toBe(true);
+    expect(resolveBooleanFeature('monetization', { on: true, value: 'yes' }, '')).toBe(true);
+    expect(resolveBooleanFeature('monetization', { on: true }, '')).toBe(true);
+  });
+
+  test('разбирает примитивы и использует defaultValue при отсутствии значения', () => {
+    expect(resolveBooleanFeature('monetization', false, '')).toBe(false);
+    expect(resolveBooleanFeature('monetization', 'off', '')).toBe(false);
+    expect(resolveBooleanFeature('monetization', true, '')).toBe(true);
+    expect(resolveBooleanFeature('monetization', 'yes', '')).toBe(true);
+    expect(resolveBooleanFeature('monetization', undefined, '')).toBe(true);
+    expect(resolveBooleanFeature('monetization', undefined, '', false)).toBe(false);
+    expect(resolveBooleanFeature('monetization', { value: 'invalid' }, '', false)).toBe(false);
+  });
+});
+
+describe('resolveSafeApiBaseUrl', () => {
+  test('разрешает относительные пути /... и доверенный HTTPS origin replica.readmepls.ru', () => {
+    expect(resolveSafeApiBaseUrl('/api/', { hostname: 'localhost' })).toBe('/api');
+    expect(resolveSafeApiBaseUrl('/v2/api///', { hostname: 'localhost' })).toBe('/v2/api');
+    expect(
+      resolveSafeApiBaseUrl('https://replica.readmepls.ru/api/', { hostname: 'ift-1.brojs.ru' }),
+    ).toBe('https://replica.readmepls.ru/api');
+    expect(
+      resolveSafeApiBaseUrl('https://replica.readmepls.ru/custom-api/', { hostname: 'localhost' }),
+    ).toBe('https://replica.readmepls.ru/custom-api');
+  });
+
+  test('отклоняет недоверенные origins, http, protocol-relative // и возвращает безопасный fallback', () => {
+    expect(resolveSafeApiBaseUrl('https://evil.example/api', { hostname: 'localhost' })).toBe('/api');
+    expect(resolveSafeApiBaseUrl('https://evil.example/api', { hostname: 'ift-1.brojs.ru' })).toBe(
+      DEFAULT_BROJS_API_BASE,
+    );
+    expect(resolveSafeApiBaseUrl('http://replica.readmepls.ru/api', { hostname: 'localhost' })).toBe(
+      '/api',
+    );
+    expect(resolveSafeApiBaseUrl('//evil.example/api', { hostname: 'static.brojs.ru' })).toBe(
+      DEFAULT_BROJS_API_BASE,
+    );
+    expect(resolveSafeApiBaseUrl('javascript:alert(1)', { hostname: 'localhost' })).toBe('/api');
+    expect(resolveSafeApiBaseUrl(undefined, { hostname: 'ift-1.brojs.ru' })).toBe(
+      DEFAULT_BROJS_API_BASE,
+    );
+    expect(resolveSafeApiBaseUrl(undefined, { hostname: 'static.brojs.ru' })).toBe(
+      DEFAULT_BROJS_API_BASE,
+    );
+    expect(resolveSafeApiBaseUrl(undefined, { hostname: 'replica.readmepls.ru' })).toBe('/api');
+  });
+});
+
+describe('loadBrojsRuntime', () => {
+  test('читает config, feature flags и navigation из virtual-module.js с фолбэком на meetings-intake', async () => {
+    const importer = jest.fn(async (specifier: string) => {
+      expect(specifier).toBe(BROJS_VIRTUAL_MODULE_URL);
+      return {
+        getConfigValue: (key: string) =>
+          key === 'meetings-intake.api' ? 'https://replica.readmepls.ru/api/' : undefined,
+        getFeatureValue: (app: string, key: string) =>
+          app === 'meetings-intake' && key === 'monetization' ? { on: false } : undefined,
+        getNavigationValue: (key: string) =>
+          key === 'meetings-protocol.main'
+            ? '/meetings-protocol'
+            : key === 'meetings-board.main'
+              ? '/meetings-board'
+              : undefined,
+      };
+    });
+
+    const runtime = await loadBrojsRuntime({
+      importer,
+      location: { hostname: 'ift-1.brojs.ru', search: '' },
+    });
+
+    expect(runtime).toEqual({
+      apiBaseUrl: 'https://replica.readmepls.ru/api',
+      monetizationEnabled: false,
+      protocolHref: '/meetings-protocol',
+      boardHref: '/meetings-board',
+    });
+  });
+
+  test('безопасно деградирует при ошибке импорта virtual-module.js и фильтрует небезопасные ссылки', async () => {
+    const failing = await loadBrojsRuntime({
+      importer: jest.fn().mockRejectedValue(new Error('Network fail')),
+      location: { hostname: 'ift-1.brojs.ru', search: '' },
+    });
+    expect(failing).toEqual({
+      apiBaseUrl: DEFAULT_BROJS_API_BASE,
+      monetizationEnabled: true,
+      protocolHref: '/meetings-intake',
+      boardHref: '/meetings-intake#/board',
+    });
+
+    const unsafeNav = await loadBrojsRuntime({
+      importer: jest.fn().mockResolvedValue({
+        getConfigValue: () => 'https://attacker.example/api',
+        getNavigationValue: (key: string) =>
+          key === 'meetings-protocol.main' ? 'javascript:alert(1)' : '//evil.example/board',
+      }),
+      location: { hostname: 'localhost', search: '?ff_monetization=0' },
+    });
+    expect(unsafeNav).toEqual({
+      apiBaseUrl: '/api',
+      monetizationEnabled: false,
+      protocolHref: '/',
+      boardHref: '/board',
+    });
+  });
+});

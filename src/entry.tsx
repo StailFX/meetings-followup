@@ -1,16 +1,48 @@
-import type { ComponentType } from 'react';
+import { createContext, useContext, type ComponentType } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import {
+  loadBrojsRuntime,
+  resolveBooleanFeature,
+  resolveBrojsRuntimeFromModule,
+  resolveSafeApiBaseUrl,
+  type BrojsRuntimeConfig,
+} from './brojsRuntime';
 import Screen, { type FollowupContext } from './Screen';
+import { FollowupEmotionProvider } from './theme';
 
 export const contractVersion = 1 as const;
 
-function StandaloneFollowup() {
-  return <Screen mode="stand" />;
+const BrojsRuntimeContext = createContext<BrojsRuntimeConfig | undefined>(undefined);
+
+type StandaloneFollowupProps = {
+  runtime?: BrojsRuntimeConfig;
+};
+
+function StandaloneFollowup({ runtime }: StandaloneFollowupProps = {}) {
+  const contextRuntime = useContext(BrojsRuntimeContext);
+  const effective = runtime ?? contextRuntime;
+
+  return (
+    <FollowupEmotionProvider>
+      <Screen
+        mode="stand"
+        monetizationEnabled={effective?.monetizationEnabled ?? true}
+        context={{
+          mode: 'stand',
+          apiBaseUrl: effective?.apiBaseUrl,
+          protocolHref: effective?.protocolHref,
+          boardHref: effective?.boardHref,
+          flags: effective ? { monetization: effective.monetizationEnabled } : undefined,
+        }}
+      />
+    </FollowupEmotionProvider>
+  );
 }
 
 export default { default: StandaloneFollowup };
 
 let standaloneRoot: Root | undefined;
+let standaloneMountGeneration = 0;
 
 function isHtmlElement(value: unknown): value is HTMLElement {
   return (
@@ -31,20 +63,75 @@ export function mount(
 export function mount(arg1: unknown, arg2?: unknown): { unmount: () => void } | void {
   if (isHtmlElement(arg1)) {
     const context = arg2 as FollowupContext | undefined;
+    const loc = typeof window !== 'undefined' ? window.location : undefined;
+    const apiBaseUrl =
+      context?.apiBaseUrl !== undefined
+        ? resolveSafeApiBaseUrl(context.apiBaseUrl, loc)
+        : undefined;
+    const monetizationEnabled = resolveBooleanFeature(
+      'monetization',
+      context?.flags?.monetization,
+      loc?.search ?? '',
+      true,
+    );
+    const resolvedContext: FollowupContext | undefined = context
+      ? {
+          ...context,
+          ...(apiBaseUrl !== undefined ? { apiBaseUrl } : {}),
+          flags: {
+            ...context.flags,
+            monetization: monetizationEnabled,
+          },
+        }
+      : undefined;
+
     const root = createRoot(arg1);
-    const effectiveMode = context?.services ? undefined : (context?.mode ?? 'stand');
-    root.render(<Screen mode={effectiveMode} context={context} />);
+    const effectiveMode = resolvedContext?.services ? undefined : (resolvedContext?.mode ?? 'stand');
+    root.render(
+      <FollowupEmotionProvider>
+        <Screen
+          mode={effectiveMode}
+          context={resolvedContext}
+          monetizationEnabled={monetizationEnabled}
+        />
+      </FollowupEmotionProvider>,
+    );
     return { unmount: () => root.unmount() };
   }
+
   if (typeof arg1 === 'function' && isHtmlElement(arg2)) {
     unmount();
-    const Component = arg1 as ComponentType;
-    standaloneRoot = createRoot(arg2);
-    standaloneRoot.render(<Component />);
+    const generation = ++standaloneMountGeneration;
+    const Component = arg1 as ComponentType<StandaloneFollowupProps>;
+    const root = createRoot(arg2);
+    standaloneRoot = root;
+
+    const renderWithRuntime = (runtime: BrojsRuntimeConfig) => {
+      root.render(
+        <FollowupEmotionProvider>
+          <BrojsRuntimeContext.Provider value={runtime}>
+            <Component runtime={runtime} />
+          </BrojsRuntimeContext.Provider>
+        </FollowupEmotionProvider>,
+      );
+    };
+
+    const hasSystemImport =
+      typeof window !== 'undefined' && typeof window.System?.import === 'function';
+
+    if (hasSystemImport) {
+      void loadBrojsRuntime().then((runtime) => {
+        if (standaloneMountGeneration !== generation || standaloneRoot !== root) return;
+        renderWithRuntime(runtime);
+      });
+    } else {
+      renderWithRuntime(resolveBrojsRuntimeFromModule(undefined));
+    }
   }
 }
 
 export function unmount(): void {
+  standaloneMountGeneration += 1;
   standaloneRoot?.unmount();
   standaloneRoot = undefined;
 }

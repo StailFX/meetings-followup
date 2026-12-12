@@ -1,5 +1,16 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { Global } from '@emotion/react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
+import { Provider } from 'react-redux';
 import demoData from '../fixtures/team_board_sample.json';
+import { selectMeetingItems, type DemoPlan } from './demoPlan';
 import {
   appHref,
   getFollowup,
@@ -11,8 +22,64 @@ import {
   type QuestionStatus,
   type Task,
 } from './followup';
-import { screenStyles } from './Screen.styles';
-import { getDemoEntitlements, selectMeetingItems, type DemoPlan } from './demoPlan';
+import {
+  ActionButton,
+  ActionLink,
+  Badge,
+  BrandLink,
+  BrandMark,
+  ClosedDetails,
+  ColumnsGrid,
+  ColumnStack,
+  ContentWrap,
+  ControlField,
+  ControlHint,
+  ControlPanel,
+  DemoNote,
+  EmptyText,
+  ErrorCard,
+  Eyebrow,
+  FollowupRoot,
+  followupGlobalStyles,
+  FooterNote,
+  ItemFoot,
+  ItemList,
+  ItemTitle,
+  KpiCard,
+  KpiGrid,
+  MetaText,
+  ModeBadge,
+  ProgressFill,
+  ProgressTrack,
+  QuestionItem,
+  QuestionMeetingText,
+  QuotaLine,
+  QuotaMessage,
+  QuotaToggle,
+  ScreenHeader,
+  ScreenTitle,
+  SectionCard,
+  SectionHead,
+  SectionTitle,
+  SkeletonGrid,
+  SkeletonItem,
+  SkeletonLabel,
+  SkeletonLine,
+  SkeletonNum,
+  SkeletonTitle,
+  SrOnly,
+  StandaloneNav,
+  StatusPill,
+  StyledSelect,
+  Subtitle,
+  TariffCard,
+  TariffPrice,
+  TaskItem,
+  TopNavActive,
+  TopNavGroup,
+  TopNavLink,
+  WarningBanner,
+} from './Screen.styles';
 import {
   createStandClient,
   isBrojsHost,
@@ -22,6 +89,27 @@ import {
   type SetQuestionStatusCommand,
   type SourceLinkRecord,
 } from './standData';
+import {
+  clearError,
+  createFollowupStore,
+  selectBusyQuestionId,
+  selectEntitlements,
+  selectError,
+  selectMeetingSelectionValue,
+  selectMeetingScope,
+  selectMonetizationEnabled,
+  selectPlanId,
+  selectSimulateExhausted,
+  setBusyQuestionId,
+  setError,
+  setMonetizationEnabled,
+  setPlanId,
+  setSimulateExhausted,
+  setUsedRunsCount,
+  useFollowupDispatch,
+  useFollowupSelector,
+} from './store';
+import { FollowupEmotionProvider } from './theme';
 
 export type FollowupServices = {
   listMeetings?: () => Promise<readonly MeetingSummary[]>;
@@ -41,6 +129,11 @@ export type FollowupContext = {
   sandbox?: boolean;
   badgeLabel?: string;
   apiBaseUrl?: string;
+  protocolHref?: string;
+  boardHref?: string;
+  flags?: {
+    monetization?: boolean;
+  };
 };
 
 const STORAGE_KEY = `replica:demo:${demoData.teamId}:followup:questions:v1`;
@@ -74,12 +167,12 @@ function loadDemoQuestions(): Question[] {
 function NavLink({
   path,
   context,
-  className = 'rf-link',
+  variant = 'inline',
   children,
 }: {
   path: string;
   context?: FollowupContext;
-  className?: string;
+  variant?: 'inline' | 'brand' | 'topnav';
   children: ReactNode;
 }) {
   function onClick(event: MouseEvent<HTMLAnchorElement>) {
@@ -97,101 +190,113 @@ function NavLink({
     event.preventDefault();
     context.navigate(path);
   }
+
+  const href = appHref(context?.basePath, path);
+  if (variant === 'brand') {
+    return (
+      <BrandLink href={href} onClick={onClick}>
+        {children}
+      </BrandLink>
+    );
+  }
+  if (variant === 'topnav') {
+    return (
+      <TopNavLink href={href} onClick={onClick}>
+        {children}
+      </TopNavLink>
+    );
+  }
   return (
-    <a className={className} href={appHref(context?.basePath, path)} onClick={onClick}>
+    <ActionLink href={href} onClick={onClick}>
       {children}
-    </a>
+    </ActionLink>
   );
 }
 
 function StandaloneTopBar({ context }: { context?: FollowupContext }) {
   if (context?.embedded) return null;
   const brojs = !context?.navigate && isBrojsHost();
-  const intakeHref = brojs ? '/meetings-intake' : appHref(context?.basePath, '/');
-  const boardHref = brojs ? '/meetings-intake#/board' : appHref(context?.basePath, '/board');
+  const intakeHref =
+    context?.protocolHref ?? (brojs ? '/meetings-intake' : appHref(context?.basePath, '/'));
+  const boardHref =
+    context?.boardHref ?? (brojs ? '/meetings-intake#/board' : appHref(context?.basePath, '/board'));
 
   return (
-    <nav className="rf-topbar" aria-label="Навигация Реплики">
+    <StandaloneNav aria-label="Навигация Реплики">
       {context?.navigate ? (
-        <NavLink path="/" context={context} className="rf-brand">
-          <span className="rf-brand-mark" aria-hidden="true">R</span>
+        <NavLink path="/" context={context} variant="brand">
+          <BrandMark aria-hidden="true">R</BrandMark>
           <span>Реплика</span>
         </NavLink>
       ) : (
-        <a className="rf-brand" href={intakeHref}>
-          <span className="rf-brand-mark" aria-hidden="true">R</span>
+        <BrandLink href={intakeHref}>
+          <BrandMark aria-hidden="true">R</BrandMark>
           <span>Реплика</span>
-        </a>
+        </BrandLink>
       )}
-      <div className="rf-topnav">
+      <TopNavGroup>
         {context?.navigate ? (
           <>
-            <NavLink path="/" context={context} className="rf-topnav-link">
+            <NavLink path="/" context={context} variant="topnav">
               Разбор встреч
             </NavLink>
-            <NavLink path="/board" context={context} className="rf-topnav-link">
+            <NavLink path="/board" context={context} variant="topnav">
               Доска задач
             </NavLink>
           </>
         ) : (
           <>
-            <a className="rf-topnav-link" href={intakeHref}>
-              Разбор встреч
-            </a>
-            <a className="rf-topnav-link" href={boardHref}>
-              Доска задач
-            </a>
+            <TopNavLink href={intakeHref}>Разбор встреч</TopNavLink>
+            <TopNavLink href={boardHref}>Доска задач</TopNavLink>
           </>
         )}
-        <span className="rf-topnav-link rf-topnav-active" aria-current="page">
-          Сводка
-        </span>
-      </div>
-    </nav>
+        <TopNavActive aria-current="page">Сводка</TopNavActive>
+      </TopNavGroup>
+    </StandaloneNav>
   );
 }
 
 function FollowupSkeleton() {
   return (
-    <div role="status" aria-busy="true" className="rf-skeleton">
-      <span className="rf-sr-only">Загружаем сводку…</span>
-      <div className="rf-metrics" aria-hidden="true">
+    <SkeletonGrid role="status" aria-busy="true">
+      <SrOnly>Загружаем сводку…</SrOnly>
+      <KpiGrid aria-hidden="true">
         {[0, 1, 2].map((index) => (
-          <div key={index} className="rf-metric">
-            <span className="rf-skeleton-block rf-skeleton-num" />
-            <span className="rf-skeleton-block rf-skeleton-label" />
-          </div>
+          <KpiCard key={index} className="rf-metric">
+            <SkeletonNum />
+            <SkeletonLabel />
+          </KpiCard>
         ))}
-      </div>
-      <div className="rf-columns" aria-hidden="true">
-        <div className="rf-stack">
+      </KpiGrid>
+      <ColumnsGrid aria-hidden="true">
+        <ColumnStack>
           {[0, 1].map((panel) => (
-            <div key={panel} className="rf-panel">
-              <span className="rf-skeleton-block rf-skeleton-title" />
+            <SectionCard key={panel} as="div">
+              <SkeletonTitle />
               {[0, 1].map((item) => (
-                <div key={item} className="rf-skeleton-item">
-                  <span className="rf-skeleton-block rf-skeleton-line-lg" />
-                  <span className="rf-skeleton-block rf-skeleton-line-md" />
-                  <span className="rf-skeleton-block rf-skeleton-line-sm" />
-                </div>
+                <SkeletonItem key={item}>
+                  <SkeletonLine $size="lg" />
+                  <SkeletonLine $size="md" />
+                  <SkeletonLine $size="sm" />
+                </SkeletonItem>
               ))}
-            </div>
+            </SectionCard>
           ))}
-        </div>
-        <div className="rf-stack">
-          <div className="rf-panel">
-            <span className="rf-skeleton-block rf-skeleton-title" />
+        </ColumnStack>
+        <ColumnStack>
+          <SectionCard as="div">
+            <SkeletonTitle />
             {[0, 1].map((item) => (
-              <div key={item} className="rf-skeleton-item">
-                <span className="rf-skeleton-block rf-skeleton-line-sm" />
-                <span className="rf-skeleton-block rf-skeleton-line-lg" />
-                <span className="rf-skeleton-block rf-skeleton-line-md" />
-              </div>
+              <SkeletonItem key={item}>
+                <SkeletonLine $size="sm" />
+                <SkeletonLine $size="lg" />
+                <SkeletonLine $size="md" />
+              </SkeletonItem>
             ))}
-          </div>
-        </div>
-      </div>
-    </div>
+          </SectionCard>
+        </ColumnStack>
+      </ColumnsGrid>
+    </SkeletonGrid>
   );
 }
 
@@ -212,18 +317,10 @@ function SourceLink({
       );
     }
     const href = sourceHref(record, { basePath: context?.basePath });
-    return href ? (
-      <a className="rf-link" href={href}>
-        К цитате ↗
-      </a>
-    ) : null;
+    return href ? <ActionLink href={href}>К цитате ↗</ActionLink> : null;
   }
   const legacyHref = sourceHref(record);
-  return legacyHref ? (
-    <a className="rf-link" href={legacyHref}>
-      К исходной реплике
-    </a>
-  ) : null;
+  return legacyHref ? <ActionLink href={legacyHref}>К исходной реплике</ActionLink> : null;
 }
 
 function TaskList({
@@ -237,41 +334,38 @@ function TaskList({
   context?: FollowupContext;
   isStand?: boolean;
 }) {
-  if (tasks.length === 0) return <p className="rf-empty">Поручений на эти даты нет.</p>;
+  if (tasks.length === 0) return <EmptyText>Поручений на эти даты нет.</EmptyText>;
   return (
-    <ul className="rf-list">
+    <ItemList>
       {tasks.map((task) => {
-        const boardHref = isStand && !context?.navigate && isBrojsHost()
-          ? `/meetings-intake#${taskPath(task.id)}`
-          : null;
+        const boardHref =
+          isStand && !context?.navigate && isBrojsHost()
+            ? `/meetings-intake#${taskPath(task.id)}`
+            : null;
         return (
-          <li key={task.id} className="rf-task">
-            <h3>{task.title}</h3>
-            <p className="rf-meta">
+          <TaskItem key={task.id}>
+            <ItemTitle>{task.title}</ItemTitle>
+            <MetaText>
               {task.assignee || 'Без исполнителя'} · {formatDate(task.dueDate)}
-            </p>
-            <p className="rf-meta">
+            </MetaText>
+            <MetaText>
               Встреча: {task.meetingTitle || meetingTitles.get(task.meetingId) || task.meetingId}
-            </p>
-            <div className="rf-task-foot">
-              <span className="rf-task-status">
-                {task.status === 'in_progress' ? 'В работе' : 'К работе'}
-              </span>
+            </MetaText>
+            <ItemFoot>
+              <StatusPill>{task.status === 'in_progress' ? 'В работе' : 'К работе'}</StatusPill>
               {boardHref ? (
-                <a className="rf-link" href={boardHref}>
-                  Карточка на доске
-                </a>
+                <ActionLink href={boardHref}>Карточка на доске</ActionLink>
               ) : (
                 <NavLink path={taskPath(task.id)} context={context}>
                   Карточка на доске
                 </NavLink>
               )}
               <SourceLink record={task} context={context} />
-            </div>
-          </li>
+            </ItemFoot>
+          </TaskItem>
         );
       })}
-    </ul>
+    </ItemList>
   );
 }
 
@@ -279,6 +373,7 @@ type FollowupViewProps = {
   context?: FollowupContext;
   standData?: FollowupData;
   isStand?: boolean;
+  explicitUsedRunsCount?: number;
   onRefresh?: () => void;
   onStandQuestionStatus?: (command: SetQuestionStatusCommand) => Promise<Question>;
   onStandQuestionUpdated?: (question: Question) => void;
@@ -288,13 +383,23 @@ function FollowupView({
   context,
   standData,
   isStand = false,
+  explicitUsedRunsCount,
   onRefresh,
   onStandQuestionStatus,
   onStandQuestionUpdated,
 }: FollowupViewProps) {
+  const dispatch = useFollowupDispatch();
   const services = context?.services;
   const sandbox = Boolean(context?.sandbox);
   const live = Boolean(services) || isStand;
+
+  const plan = useFollowupSelector(selectPlanId);
+  const meetingSelection = useFollowupSelector(selectMeetingSelectionValue);
+  const exhausted = useFollowupSelector(selectSimulateExhausted);
+  const monetizationEnabled = useFollowupSelector(selectMonetizationEnabled);
+  const busyQuestionId = useFollowupSelector(selectBusyQuestionId);
+  const storageWarning = useFollowupSelector(selectError);
+  const access = useFollowupSelector((state) => selectEntitlements(state, isStand));
 
   const [tasks, setTasks] = useState<readonly Task[]>(() =>
     services ? [] : standData ? standData.tasks : demoData.tasks,
@@ -306,11 +411,6 @@ function FollowupView({
     services ? [] : standData ? [...standData.questions] : loadDemoQuestions(),
   );
   const [loading, setLoading] = useState(Boolean(services));
-  const [busyQuestionId, setBusyQuestionId] = useState<string | null>(null);
-  const [storageWarning, setStorageWarning] = useState('');
-  const [plan, setPlan] = useState<DemoPlan>('team');
-  const [meetingSelection, setMeetingSelection] = useState('all');
-  const [exhausted, setExhausted] = useState(false);
   const loadSeq = useRef(0);
 
   useEffect(() => {
@@ -318,7 +418,10 @@ function FollowupView({
     setTasks(standData.tasks);
     setMeetings(standData.meetings);
     setQuestions([...standData.questions]);
-  }, [isStand, standData]);
+    if (explicitUsedRunsCount === undefined) {
+      dispatch(setUsedRunsCount(standData.usedRunsCount ?? 0));
+    }
+  }, [dispatch, explicitUsedRunsCount, isStand, standData]);
 
   const reloadLive = useCallback(async () => {
     if (!services) return;
@@ -327,11 +430,14 @@ function FollowupView({
       const [loadedTasks, loadedQuestions, loadedMeetings] = await Promise.all([
         services.listTasks(),
         services.listQuestions(),
-        services.listMeetings ? services.listMeetings() : Promise.resolve([]),
+        services.listMeetings ? services.listMeetings().catch(() => []) : Promise.resolve([]),
       ]);
       if (loadSeq.current !== seq) return;
       setTasks(loadedTasks);
       setQuestions([...loadedQuestions]);
+      if (explicitUsedRunsCount === undefined) {
+        dispatch(setUsedRunsCount(loadedMeetings.length));
+      }
       const meetingMap = new Map<string, string>();
       for (const m of loadedMeetings) meetingMap.set(m.id, m.title);
       for (const t of loadedTasks) {
@@ -341,17 +447,19 @@ function FollowupView({
         if (!meetingMap.has(q.meetingId)) meetingMap.set(q.meetingId, q.meetingTitle || q.meetingId);
       }
       setMeetings(Array.from(meetingMap, ([id, title]) => ({ id, title })));
-      setStorageWarning('');
+      dispatch(clearError());
     } catch (error) {
       if (loadSeq.current === seq) {
-        setStorageWarning(
-          error instanceof Error ? error.message : 'Не удалось загрузить данные сводки.',
+        dispatch(
+          setError(
+            error instanceof Error ? error.message : 'Не удалось загрузить данные сводки.',
+          ),
         );
       }
     } finally {
       if (loadSeq.current === seq) setLoading(false);
     }
-  }, [services]);
+  }, [dispatch, explicitUsedRunsCount, services]);
 
   useEffect(() => {
     if (!services) return;
@@ -381,19 +489,20 @@ function FollowupView({
     try {
       const statuses = Object.fromEntries(questions.map((q) => [q.id, q.status]));
       localStorage.setItem(STORAGE_KEY, JSON.stringify(statuses));
-      setStorageWarning('');
+      dispatch(clearError());
     } catch {
-      setStorageWarning(
-        'Не удалось сохранить изменения в браузере. После обновления страницы они могут потеряться.',
+      dispatch(
+        setError(
+          'Не удалось сохранить изменения в браузере. После обновления страницы они могут потеряться.',
+        ),
       );
     }
-  }, [questions, live]);
+  }, [dispatch, questions, live]);
 
   const asOfDate =
     context?.asOfDate ?? (standData ? standData.asOfDate : live ? todayIsoDate() : demoData.asOfDate);
   const timeZone = standData?.timeZone ?? demoData.timeZone;
   const meetingTitles = new Map(meetings.map((meeting) => [meeting.id, meeting.title]));
-  const access = getDemoEntitlements(isStand ? 'team' : plan, exhausted);
 
   // Free всегда ограничен одной встречей (или пустым списком, если встреч ещё нет).
   const hasSelectedMeeting = meetings.some((m) => m.id === meetingSelection);
@@ -429,8 +538,8 @@ function FollowupView({
     }
     const writer = services ? services.setQuestionStatus : onStandQuestionStatus;
     if (!writer || busyQuestionId) return;
-    setBusyQuestionId(question.id);
-    setStorageWarning('');
+    dispatch(setBusyQuestionId(question.id));
+    dispatch(clearError());
     try {
       const updated = await writer({
         questionId: question.id,
@@ -441,25 +550,25 @@ function FollowupView({
       setQuestions((current) => current.map((item) => (item.id === updated.id ? updated : item)));
       onStandQuestionUpdated?.(updated);
     } catch (error) {
-      setStorageWarning(
-        error instanceof Error ? error.message : 'Не удалось обновить статус вопроса.',
+      dispatch(
+        setError(error instanceof Error ? error.message : 'Не удалось обновить статус вопроса.'),
       );
       if (services) {
         await reloadLive();
       }
     } finally {
-      setBusyQuestionId(null);
+      dispatch(setBusyQuestionId(null));
     }
   }
 
   const badgeText =
     context?.badgeLabel ?? (sandbox ? 'Песочница' : live ? 'Команда' : 'Демо');
 
-  const badgeToneClass = sandbox
-    ? ' rf-demo-badge-sandbox'
+  const badgeTone: 'team' | 'sandbox' | 'demo' = sandbox
+    ? 'sandbox'
     : !live
-      ? ' rf-demo-badge-demo'
-      : '';
+      ? 'demo'
+      : 'team';
 
   const footerText = sandbox
     ? 'Локальная песочница · Изменения сохраняются только в этом браузере и не синхронизируются с сервером.'
@@ -469,58 +578,64 @@ function FollowupView({
         ? 'Общее пространство команды · изменения обновляются автоматически.'
         : `Тестовые данные · ${timeZone} · Статусы вопросов сохраняются в этом браузере для этого адреса. После обновления тариф возвращается к Team, область — ко всем встречам.`;
 
-  const Tag = context?.embedded ? 'section' : 'main';
+  const effectivePlan: DemoPlan = !monetizationEnabled || isStand ? 'team' : plan;
   const progressPercent =
     access.limit > 0 ? Math.min(100, Math.round((access.used / access.limit) * 100)) : 0;
 
   return (
-    <Tag
+    <FollowupRoot
+      as={context?.embedded ? 'section' : 'main'}
+      $embedded={Boolean(context?.embedded)}
       className={`rf-screen${context?.embedded ? ' rf-embedded' : ''}`}
       aria-label="Сводка поручений и вопросов"
     >
-      <style>{screenStyles}</style>
-      <div className="rf-content">
+      <Global styles={followupGlobalStyles} />
+      <ContentWrap $embedded={Boolean(context?.embedded)}>
         <StandaloneTopBar context={context} />
-        <header className="rf-header">
+        <ScreenHeader>
           <div>
-            <p className="rf-eyebrow">Реплика / Контроль поручений</p>
-            <h1>{meetingId === null ? 'Сводка команды' : 'Сводка встречи'}</h1>
-            <p className="rf-subtitle">
+            <Eyebrow>Реплика / Контроль поручений</Eyebrow>
+            <ScreenTitle>{meetingId === null ? 'Сводка команды' : 'Сводка встречи'}</ScreenTitle>
+            <Subtitle>
               Поручения и открытые вопросы · на {formatDate(asOfDate)}
               {services ? '' : ', Москва'}
-            </p>
+            </Subtitle>
           </div>
-          <span className={`rf-demo-badge${badgeToneClass}`}>{badgeText}</span>
-        </header>
+          <ModeBadge $tone={badgeTone}>{badgeText}</ModeBadge>
+        </ScreenHeader>
         {storageWarning && (
-          <p className="rf-warning" role="alert">
+          <WarningBanner role="alert">
             {storageWarning}
             {services && (
-              <button
+              <ActionButton
                 type="button"
-                className="rf-button rf-button-secondary"
+                className="rf-button"
+                $variant="secondary"
                 onClick={() => void reloadLive()}
               >
                 Повторить
-              </button>
+              </ActionButton>
             )}
-          </p>
+          </WarningBanner>
         )}
-        <div className="rf-controls">
-          {!isStand && (
-            <label>
+        <ControlPanel>
+          {monetizationEnabled && !isStand && (
+            <ControlField>
               Тариф
-              <select value={plan} onChange={(event) => setPlan(event.target.value as DemoPlan)}>
+              <StyledSelect
+                value={plan}
+                onChange={(event) => dispatch(setPlanId(event.target.value as DemoPlan))}
+              >
                 <option value="free">Free</option>
                 <option value="team">Team</option>
-              </select>
-            </label>
+              </StyledSelect>
+            </ControlField>
           )}
-          <label>
+          <ControlField>
             Область сводки
-            <select
+            <StyledSelect
               value={effectiveSelection}
-              onChange={(event) => setMeetingSelection(event.target.value)}
+              onChange={(event) => dispatch(selectMeetingScope(event.target.value))}
               disabled={!access.teamOverview && meetings.length === 0}
             >
               {access.teamOverview && <option value="all">Все встречи команды</option>}
@@ -532,96 +647,96 @@ function FollowupView({
                   {meeting.title}
                 </option>
               ))}
-            </select>
-          </label>
+            </StyledSelect>
+          </ControlField>
           {isStand && onRefresh ? (
-            <button
+            <ActionButton
               type="button"
-              className="rf-button rf-button-secondary"
+              className="rf-button"
+              $variant="secondary"
               onClick={onRefresh}
             >
               Обновить сводку
-            </button>
-          ) : (
-            <p className="rf-control-hint">
+            </ActionButton>
+          ) : monetizationEnabled ? (
+            <ControlHint>
               {access.teamOverview
                 ? 'Team объединяет поручения и вопросы нескольких встреч.'
                 : 'Free показывает выбранную встречу. Общий обзор доступен в Team.'}
-            </p>
-          )}
-        </div>
+            </ControlHint>
+          ) : null}
+        </ControlPanel>
         {loading ? (
           <FollowupSkeleton />
         ) : (
           <>
-            <div className="rf-metrics" aria-label="Показатели сводки">
-              <div className={`rf-metric${overdue.length > 0 ? ' rf-metric-danger' : ''}`}>
+            <KpiGrid aria-label="Показатели сводки">
+              <KpiCard className="rf-metric" $tone={overdue.length > 0 ? 'danger' : 'default'}>
                 <strong>{overdue.length}</strong>
                 <span>Просрочено</span>
-              </div>
-              <div className="rf-metric rf-metric-pine">
+              </KpiCard>
+              <KpiCard className="rf-metric" $tone="pine">
                 <strong>{upcoming.length}</strong>
                 <span>В ближайшие 7 дней</span>
-              </div>
-              <div
-                className={`rf-metric${openQuestions.length > 0 ? ' rf-metric-warn' : ''}`}
+              </KpiCard>
+              <KpiCard
+                className="rf-metric"
+                $tone={openQuestions.length > 0 ? 'warn' : 'default'}
                 aria-live="polite"
                 aria-atomic="true"
               >
                 <strong>{openQuestions.length}</strong>
                 <span>Открытые вопросы</span>
-              </div>
-            </div>
-            <div className="rf-columns">
-              <div className="rf-stack">
-                <section className="rf-panel" aria-labelledby="rf-overdue-title">
-                  <div className="rf-panel-head">
-                    <h2 id="rf-overdue-title">Просрочено</h2>
-                    {overdue.length > 0 && (
-                      <span className="rf-badge rf-badge-danger">Требует внимания</span>
-                    )}
-                  </div>
+              </KpiCard>
+            </KpiGrid>
+            <ColumnsGrid>
+              <ColumnStack>
+                <SectionCard aria-labelledby="rf-overdue-title">
+                  <SectionHead>
+                    <SectionTitle id="rf-overdue-title">Просрочено</SectionTitle>
+                    {overdue.length > 0 && <Badge $tone="danger">Требует внимания</Badge>}
+                  </SectionHead>
                   <TaskList
                     tasks={overdue}
                     meetingTitles={meetingTitles}
                     context={context}
                     isStand={isStand}
                   />
-                </section>
-                <section className="rf-panel" aria-labelledby="rf-upcoming-title">
-                  <div className="rf-panel-head">
-                    <h2 id="rf-upcoming-title">Ближайшие сроки</h2>
-                  </div>
+                </SectionCard>
+                <SectionCard aria-labelledby="rf-upcoming-title">
+                  <SectionHead>
+                    <SectionTitle id="rf-upcoming-title">Ближайшие сроки</SectionTitle>
+                  </SectionHead>
                   <TaskList
                     tasks={upcoming}
                     meetingTitles={meetingTitles}
                     context={context}
                     isStand={isStand}
                   />
-                </section>
-              </div>
-              <div className="rf-stack">
-                <section className="rf-panel rf-questions" aria-labelledby="rf-questions-title">
-                  <div className="rf-panel-head">
-                    <h2 id="rf-questions-title">Вопросы встреч</h2>
-                  </div>
+                </SectionCard>
+              </ColumnStack>
+              <ColumnStack>
+                <SectionCard aria-labelledby="rf-questions-title">
+                  <SectionHead>
+                    <SectionTitle id="rf-questions-title">Вопросы встреч</SectionTitle>
+                  </SectionHead>
                   {openQuestions.length === 0 && (
-                    <p className="rf-empty">Открытых вопросов в выбранной области нет.</p>
+                    <EmptyText>Открытых вопросов в выбранной области нет.</EmptyText>
                   )}
-                  <ul className="rf-list">
+                  <ItemList>
                     {openQuestions.map((question) => (
-                      <li key={question.id} className="rf-question">
-                        <span className="rf-badge rf-badge-wait">Открыт</span>
-                        <h3>{question.text}</h3>
-                        <p className="rf-question-meeting">
+                      <QuestionItem key={question.id}>
+                        <Badge $tone="wait">Открыт</Badge>
+                        <ItemTitle $question>{question.text}</ItemTitle>
+                        <QuestionMeetingText>
                           Встреча:{' '}
                           {question.meetingTitle ||
                             meetingTitles.get(question.meetingId) ||
                             question.meetingId}
-                        </p>
-                        <div className="rf-question-actions">
+                        </QuestionMeetingText>
+                        <ItemFoot>
                           {canToggleQuestion(question) && (
-                            <button
+                            <ActionButton
                               type="button"
                               className="rf-button"
                               disabled={busyQuestionId === question.id}
@@ -629,7 +744,7 @@ function FollowupView({
                               onClick={() => void changeQuestionStatus(question, 'closed')}
                             >
                               Закрыть
-                            </button>
+                            </ActionButton>
                           )}
                           <SourceLink record={question} context={context} />
                           {context?.navigate && (
@@ -637,106 +752,110 @@ function FollowupView({
                               В повестку
                             </NavLink>
                           )}
-                        </div>
-                      </li>
+                        </ItemFoot>
+                      </QuestionItem>
                     ))}
-                  </ul>
+                  </ItemList>
                   {closedQuestions.length > 0 && (
-                    <details className="rf-closed">
+                    <ClosedDetails>
                       <summary>Закрытые вопросы ({closedQuestions.length})</summary>
-                      <ul className="rf-list">
+                      <ItemList>
                         {closedQuestions.map((question) => (
-                          <li key={question.id} className="rf-question">
-                            <span className="rf-badge rf-badge-done">Закрыт</span>
-                            <h3>{question.text}</h3>
-                            <p className="rf-question-meeting">
+                          <QuestionItem key={question.id}>
+                            <Badge $tone="done">Закрыт</Badge>
+                            <ItemTitle $question>{question.text}</ItemTitle>
+                            <QuestionMeetingText>
                               Встреча:{' '}
                               {question.meetingTitle ||
                                 meetingTitles.get(question.meetingId) ||
                                 question.meetingId}
-                            </p>
-                            <div className="rf-question-actions">
+                            </QuestionMeetingText>
+                            <ItemFoot>
                               {canToggleQuestion(question) && (
-                                <button
+                                <ActionButton
                                   type="button"
-                                  className="rf-button rf-button-secondary"
+                                  className="rf-button"
+                                  $variant="secondary"
                                   disabled={busyQuestionId === question.id}
                                   aria-label={`Открыть снова вопрос: ${question.text}`}
                                   onClick={() => void changeQuestionStatus(question, 'open')}
                                 >
                                   Открыть снова
-                                </button>
+                                </ActionButton>
                               )}
                               <SourceLink record={question} context={context} />
-                            </div>
-                          </li>
+                            </ItemFoot>
+                          </QuestionItem>
                         ))}
-                      </ul>
-                    </details>
+                      </ItemList>
+                    </ClosedDetails>
                   )}
-                </section>
-                {!isStand && (
-                  <section className="rf-panel" aria-labelledby="rf-plan-title">
-                    <div className="rf-panel-head">
-                      <h2 id="rf-plan-title">
-                        {plan === 'team' ? 'Командный тариф' : 'Бесплатный тариф'}
-                      </h2>
-                      <span className="rf-badge rf-badge-done">
-                        {plan === 'team' ? 'Team' : 'Free'}
-                      </span>
-                    </div>
-                    <p className="rf-price">
-                      {plan === 'team' ? '1 490 ₽ / месяц за команду' : '0 ₽'}
-                    </p>
-                    <p className="rf-meta">{access.limit} успешных разборов текста в месяц</p>
-                    <p className="rf-quota" aria-live="polite">
+                </SectionCard>
+                {monetizationEnabled && (
+                  <TariffCard aria-labelledby="rf-plan-title">
+                    <SectionHead>
+                      <SectionTitle id="rf-plan-title">
+                        {effectivePlan === 'team' ? 'Командный тариф' : 'Бесплатный тариф'}
+                      </SectionTitle>
+                      <Badge $tone="done">{effectivePlan === 'team' ? 'Team' : 'Free'}</Badge>
+                    </SectionHead>
+                    <TariffPrice>
+                      {effectivePlan === 'team' ? '1 490 ₽ / месяц за команду' : '0 ₽'}
+                    </TariffPrice>
+                    <MetaText>{access.limit} успешных разборов текста в месяц</MetaText>
+                    <QuotaLine aria-live="polite">
                       Осталось разборов: <strong>{access.remaining}</strong> из {access.limit}
-                    </p>
-                    <div
-                      className="rf-progress-track"
+                    </QuotaLine>
+                    <ProgressTrack
                       role="progressbar"
                       aria-label="Использованные разборы"
                       aria-valuenow={access.used}
                       aria-valuemin={0}
                       aria-valuemax={access.limit}
                     >
-                      <div
-                        className={`rf-progress-fill${access.remaining === 0 ? ' rf-progress-fill-full' : ''}`}
+                      <ProgressFill
+                        $full={access.remaining === 0}
                         style={{ width: `${progressPercent}%` }}
                       />
-                    </div>
-                    <label className="rf-quota-toggle">
+                    </ProgressTrack>
+                    <QuotaToggle>
                       <input
                         type="checkbox"
                         checked={exhausted}
-                        onChange={(event) => setExhausted(event.target.checked)}
+                        onChange={(event) => dispatch(setSimulateExhausted(event.target.checked))}
                       />
                       Показать исчерпанный лимит
-                    </label>
+                    </QuotaToggle>
                     {access.remaining === 0 && (
-                      <p className="rf-quota-message" role="status">
+                      <QuotaMessage role="status">
                         Лимит разборов исчерпан. Просмотр материалов и работа с вопросами остаются
                         доступны.
-                      </p>
+                      </QuotaMessage>
                     )}
-                    <p className="rf-demo-note">
-                      Пилотный режим · оплата пока не подключена.
-                    </p>
-                  </section>
+                    <DemoNote>Пилотный режим · оплата пока не подключена.</DemoNote>
+                  </TariffCard>
                 )}
-              </div>
-            </div>
+              </ColumnStack>
+            </ColumnsGrid>
           </>
         )}
-        <footer className="rf-footer">{footerText}</footer>
-      </div>
-    </Tag>
+        <FooterNote>{footerText}</FooterNote>
+      </ContentWrap>
+    </FollowupRoot>
   );
 }
 
-function StandScreen({ context }: { context?: FollowupContext }) {
-  const [client] = useState(() =>
-    createStandClient({ includeRuns: true, apiBaseUrl: context?.apiBaseUrl }),
+function StandScreen({
+  context,
+  explicitUsedRunsCount,
+}: {
+  context?: FollowupContext;
+  explicitUsedRunsCount?: number;
+}) {
+  const dispatch = useFollowupDispatch();
+  const client = useMemo(
+    () => createStandClient({ includeRuns: true, apiBaseUrl: context?.apiBaseUrl }),
+    [context?.apiBaseUrl],
   );
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState<
@@ -749,7 +868,12 @@ function StandScreen({ context }: { context?: FollowupContext }) {
     client
       .load(controller.signal)
       .then((data) => {
-        if (!controller.signal.aborted) setState({ kind: 'ready', data });
+        if (!controller.signal.aborted) {
+          if (explicitUsedRunsCount === undefined) {
+            dispatch(setUsedRunsCount(data.usedRunsCount));
+          }
+          setState({ kind: 'ready', data });
+        }
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
@@ -760,9 +884,12 @@ function StandScreen({ context }: { context?: FollowupContext }) {
         }
       });
     return () => controller.abort();
-  }, [client, revision]);
+  }, [client, dispatch, explicitUsedRunsCount, revision]);
 
-  const refresh = () => setRevision((value) => value + 1);
+  const refresh = () => {
+    dispatch(selectMeetingScope('all'));
+    setRevision((value) => value + 1);
+  };
   const onStandQuestionUpdated = (updated: Question) => {
     setState((current) =>
       current.kind === 'ready'
@@ -786,6 +913,7 @@ function StandScreen({ context }: { context?: FollowupContext }) {
         context={context}
         standData={state.data}
         isStand
+        explicitUsedRunsCount={explicitUsedRunsCount}
         onRefresh={refresh}
         onStandQuestionStatus={(command) => client.setQuestionStatus(command)}
         onStandQuestionUpdated={onStandQuestionUpdated}
@@ -793,48 +921,79 @@ function StandScreen({ context }: { context?: FollowupContext }) {
     );
   }
 
-  const Tag = context?.embedded ? 'section' : 'main';
   return (
-    <Tag
+    <FollowupRoot
+      as={context?.embedded ? 'section' : 'main'}
+      $embedded={Boolean(context?.embedded)}
       className={`rf-screen${context?.embedded ? ' rf-embedded' : ''}`}
       aria-label="Сводка поручений и вопросов"
     >
-      <style>{screenStyles}</style>
-      <div className="rf-content">
+      <Global styles={followupGlobalStyles} />
+      <ContentWrap $embedded={Boolean(context?.embedded)}>
         <StandaloneTopBar context={context} />
-        <header className="rf-header">
+        <ScreenHeader>
           <div>
-            <p className="rf-eyebrow">Реплика / Контроль поручений</p>
-            <h1>Сводка команды</h1>
+            <Eyebrow>Реплика / Контроль поручений</Eyebrow>
+            <ScreenTitle>Сводка команды</ScreenTitle>
           </div>
-          <span className="rf-demo-badge">{context?.badgeLabel ?? 'Команда'}</span>
-        </header>
+          <ModeBadge $tone="team">{context?.badgeLabel ?? 'Команда'}</ModeBadge>
+        </ScreenHeader>
         {state.kind === 'loading' ? (
           <FollowupSkeleton />
         ) : (
-          <div className="rf-panel rf-error-card">
+          <ErrorCard>
             <p role="alert">{state.message}</p>
-            <button className="rf-button" type="button" onClick={refresh}>
+            <ActionButton className="rf-button" type="button" onClick={refresh}>
               Повторить загрузку
-            </button>
-          </div>
+            </ActionButton>
+          </ErrorCard>
         )}
-      </div>
-    </Tag>
+      </ContentWrap>
+    </FollowupRoot>
   );
 }
 
 export default function Screen({
   mode,
   context,
+  monetizationEnabled,
+  usedRunsCount,
 }: {
   mode?: 'demo' | 'stand';
   context?: FollowupContext;
+  monetizationEnabled?: boolean;
+  usedRunsCount?: number;
 } = {}) {
+  const effectiveMonetization =
+    monetizationEnabled ?? context?.flags?.monetization ?? true;
+  const [store] = useState(() =>
+    createFollowupStore({
+      monetizationEnabled: effectiveMonetization,
+      usedRunsCount: usedRunsCount ?? 0,
+    }),
+  );
+
+  useEffect(() => {
+    store.dispatch(setMonetizationEnabled(effectiveMonetization));
+  }, [store, effectiveMonetization]);
+
+  useEffect(() => {
+    if (usedRunsCount !== undefined) {
+      store.dispatch(setUsedRunsCount(usedRunsCount));
+    }
+  }, [store, usedRunsCount]);
+
   const effectiveMode = context?.services ? 'demo' : (mode ?? context?.mode ?? 'demo');
-  return effectiveMode === 'stand' ? (
-    <StandScreen context={context} />
-  ) : (
-    <FollowupView context={context} />
+
+  return (
+    <FollowupEmotionProvider>
+      <Provider store={store}>
+        {effectiveMode === 'stand' ? (
+          <StandScreen context={context} explicitUsedRunsCount={usedRunsCount} />
+        ) : (
+          <FollowupView context={context} explicitUsedRunsCount={usedRunsCount} />
+        )}
+      </Provider>
+    </FollowupEmotionProvider>
   );
 }

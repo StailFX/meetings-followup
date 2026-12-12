@@ -19,6 +19,7 @@ export type FollowupData = {
   tasks: Task[];
   questions: Question[];
   meetings: MeetingSummary[];
+  usedRunsCount: number;
   asOfDate: string;
   timeZone: string;
 };
@@ -169,15 +170,27 @@ function parseList<T>(
   return values;
 }
 
-function parseRuns(payload: unknown): MeetingSummary[] {
-  if (!object(payload) || !Array.isArray(payload.meetings)) return [];
+type ParsedRunsPayload = {
+  meetings: MeetingSummary[];
+  usedRunsCount: number;
+};
+
+function parseRunsPayload(payload: unknown): ParsedRunsPayload {
+  if (!object(payload)) return { meetings: [], usedRunsCount: 0 };
   const meetings: MeetingSummary[] = [];
-  for (const item of payload.meetings) {
-    if (object(item) && typeof item.id === 'string' && typeof item.title === 'string') {
-      meetings.push({ id: item.id, title: item.title });
+  if (Array.isArray(payload.meetings)) {
+    for (const item of payload.meetings) {
+      if (object(item) && typeof item.id === 'string' && typeof item.title === 'string') {
+        meetings.push({ id: item.id, title: item.title });
+      }
     }
   }
-  return meetings;
+  const usedRunsCount = Array.isArray(payload.runs)
+    ? payload.runs.length
+    : Array.isArray(payload.meetings)
+      ? meetings.length
+      : 0;
+  return { meetings, usedRunsCount };
 }
 
 // Один клиент на смонтированный экран: обновления не создают новую сессию.
@@ -275,15 +288,15 @@ export function createStandClient(
     return session;
   }
 
-  async function loadRuns(signal?: AbortSignal): Promise<MeetingSummary[]> {
+  async function loadRunsInfo(signal?: AbortSignal): Promise<ParsedRunsPayload> {
     try {
       const payload = await request('/runs', { signal });
-      return parseRuns(payload);
+      return parseRunsPayload(payload);
     } catch (error: unknown) {
       if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) {
         throw error;
       }
-      return [];
+      return { meetings: [], usedRunsCount: 0 };
     }
   }
 
@@ -292,15 +305,17 @@ export function createStandClient(
     async load(signal?: AbortSignal): Promise<FollowupData> {
       await ensureSession();
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-      const [taskPayload, questionPayload, runMeetings] = await Promise.all([
+      const [taskPayload, questionPayload, runsInfo] = await Promise.all([
         request('/tasks', { signal }),
         request('/questions', { signal }),
-        includeRuns ? loadRuns(signal) : Promise.resolve<MeetingSummary[]>([]),
+        includeRuns
+          ? loadRunsInfo(signal)
+          : Promise.resolve<ParsedRunsPayload>({ meetings: [], usedRunsCount: 0 }),
       ]);
       const tasks = parseList<Task>(taskPayload, 'tasks', isTaskRecord);
       const questions = parseList<Question>(questionPayload, 'questions', isQuestionRecord);
       const meetingMap = new Map<string, string>();
-      for (const meeting of runMeetings) {
+      for (const meeting of runsInfo.meetings) {
         meetingMap.set(meeting.id, meeting.title);
       }
       for (const item of [...tasks, ...questions]) {
@@ -314,6 +329,7 @@ export function createStandClient(
         tasks,
         questions,
         meetings,
+        usedRunsCount: runsInfo.usedRunsCount,
         asOfDate: calendarDate(new Date()),
         timeZone: TEAM_TIME_ZONE,
       };
@@ -321,7 +337,8 @@ export function createStandClient(
     async listMeetings(signal?: AbortSignal): Promise<MeetingSummary[]> {
       await ensureSession();
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-      return loadRuns(signal);
+      const { meetings } = await loadRunsInfo(signal);
+      return meetings;
     },
     async listTasks(signal?: AbortSignal): Promise<Task[]> {
       await ensureSession();

@@ -1,3 +1,25 @@
-import { mount } from './entry'
-const mode = new URLSearchParams(window.location.search).get('mode') === 'stand' ? 'stand' : 'demo'
-mount(document.getElementById('app')!, { basePath: '/', mode })
+import { createRoot } from 'react-dom/client';
+import { resolveBooleanFeature, resolveSafeApiBaseUrl } from './brojsRuntime';
+import Screen from './Screen';
+import { FollowupEmotionProvider } from './theme';
+
+const search = window.location.search;
+const params = new URLSearchParams(search);
+const mode = params.get('mode') === 'stand' ? 'stand' : 'demo';
+const monetizationEnabled = resolveBooleanFeature('monetization', undefined, search, true);
+const apiBaseUrl = resolveSafeApiBaseUrl(undefined, window.location);
+
+createRoot(document.getElementById('app')!).render(
+  <FollowupEmotionProvider>
+    <Screen
+      mode={mode}
+      monetizationEnabled={monetizationEnabled}
+      context={{
+        basePath: '/',
+        mode,
+        apiBaseUrl,
+        flags: { monetization: monetizationEnabled },
+      }}
+    />
+  </FollowupEmotionProvider>,
+);
