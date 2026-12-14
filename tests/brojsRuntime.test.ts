@@ -133,4 +133,15 @@ describe('loadBrojsRuntime', () => {
       boardHref: '/board',
     });
   });
+
+  test('считает отсутствующий ключ monetization в getFeatures(meetings-followup) выключенной галочкой BroJS', async () => {
+    const runtime = await loadBrojsRuntime({
+      importer: jest.fn().mockResolvedValue({
+        getFeatures: (app: string) => (app === 'meetings-followup' ? {} : undefined),
+        getFeatureValue: () => undefined,
+      }),
+      location: { hostname: 'ift-1.brojs.ru', search: '' },
+    });
+    expect(runtime.monetizationEnabled).toBe(false);
+  });
 });

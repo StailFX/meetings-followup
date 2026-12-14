@@ -7,6 +7,7 @@ const BROJS_HOSTS = new Set(['ift-1.brojs.ru', 'static.brojs.ru']);
 export type BrojsVirtualModule = {
   getConfigValue?: (key: string) => unknown;
   getFeatureValue?: (appName: string, key: string, fallback?: unknown) => unknown;
+  getFeatures?: (appName: string) => Record<string, unknown> | undefined;
   getNavigationValue?: (key: string) => unknown;
 };
 
@@ -176,9 +177,24 @@ export function resolveBrojsRuntimeFromModule(
     safeCall(() => virtualModule?.getConfigValue?.('meetings-followup.api'))
     ?? safeCall(() => virtualModule?.getConfigValue?.('meetings-intake.api'));
 
-  const rawMonetization =
+  const followupMap = safeCall(() => virtualModule?.getFeatures?.('meetings-followup'));
+  const intakeMap = safeCall(() => virtualModule?.getFeatures?.('meetings-intake'));
+  const followupMonetization =
     safeCall(() => virtualModule?.getFeatureValue?.('meetings-followup', 'monetization'))
-    ?? safeCall(() => virtualModule?.getFeatureValue?.('meetings-intake', 'monetization'));
+    ?? followupMap?.monetization;
+  const intakeMonetization =
+    safeCall(() => virtualModule?.getFeatureValue?.('meetings-intake', 'monetization'))
+    ?? intakeMap?.monetization;
+  const rawMonetization =
+    followupMonetization !== undefined
+      ? followupMonetization
+      : isRecord(followupMap)
+        ? false
+        : intakeMonetization !== undefined
+          ? intakeMonetization
+          : isRecord(intakeMap)
+            ? false
+            : undefined;
 
   const rawProtocolHref = safeCall(() =>
     virtualModule?.getNavigationValue?.('meetings-protocol.main'),
