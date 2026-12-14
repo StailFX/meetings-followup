@@ -380,6 +380,7 @@ const iconStroke = css`
 `;
 
 const choice = css`
+  @media (max-width: 900px) { min-height: 44px; }
   appearance: none;
   cursor: pointer;
   font: inherit;
@@ -444,6 +445,7 @@ export const ScopeField = styled.div`
 `;
 
 export const CalendarPanel = styled.div`
+  container: week / inline-size;
   margin-bottom: 16px;
   font-variant-numeric: tabular-nums;
   > div:first-child {
@@ -466,7 +468,12 @@ export const CalendarPanel = styled.div`
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
     gap: 6px;
-    @container (max-width: 540px) { gap: 3px; }
+    /* Keep all seven dates visible when seven 44px buttons cannot fit. */
+    @container week (max-width: 343px) {
+      display: flex;
+      flex-wrap: wrap;
+      button { flex: 1 0 calc(25% - 6px); }
+    }
     button {
       ${choice}
       display: grid;
@@ -594,7 +601,7 @@ export const KpiCard = styled('div', transientProps)<{
         strong { font-size: 24px; }
       }
       @container (max-width: 325px) {
-        span:last-child { font-size: 11px; }
+        > button { padding-inline: 5px; }
       }
     `;
   }}

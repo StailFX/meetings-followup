@@ -713,7 +713,7 @@ function FollowupView({
             <Eyebrow><span>Реплика / </span>Контроль поручений</Eyebrow>
             <ScreenTitle>{meetingId === null ? 'Сводка команды' : 'Сводка встречи'}</ScreenTitle>
             <Subtitle>
-              Поручения и открытые вопросы · на {formatDate(asOfDate)}
+              Поручения и открытые вопросы на {formatDate(asOfDate)}
               {services ? '' : ', Москва'}
             </Subtitle>
           </div>
