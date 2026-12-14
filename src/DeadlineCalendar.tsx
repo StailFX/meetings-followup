@@ -1,3 +1,4 @@
+import { ButtonBase } from '@replica/ui';
 import { useState, type ReactNode } from 'react';
 import { isIsoDate, todayIsoDate, type Task } from './followup';
 import { CalendarPanel } from './Screen.styles';
@@ -27,11 +28,11 @@ export function DeadlineCalendar({ asOfDate, tasks, children }: {
       <CalendarPanel role="group" aria-label="Сроки по дням">
         <div>
           <span>{shortDate.format(week[0].date)} — {shortDate.format(week[6].date)}</span>
-          <button type="button" aria-pressed={!selected} onClick={() => setSelected(null)}>Все дни</button>
+          <ButtonBase type="button" aria-pressed={!selected} onClick={() => setSelected(null)}>Все дни</ButtonBase>
         </div>
         <div>
           {week.map(({ date, iso, count }) => (
-            <button
+            <ButtonBase
               type="button"
               key={iso}
               aria-pressed={selected === iso}
@@ -41,7 +42,7 @@ export function DeadlineCalendar({ asOfDate, tasks, children }: {
               <span>{weekday.format(date)}</span>
               <strong>{date.getUTCDate()}</strong>
               <i data-active={count > 0} />
-            </button>
+            </ButtonBase>
           ))}
         </div>
       </CalendarPanel>

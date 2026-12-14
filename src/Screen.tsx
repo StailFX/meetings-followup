@@ -1,4 +1,4 @@
-import { ActionPill, Button, Disclosure, ProgressBar, Select, Skeleton } from '@replica/ui';
+import { ActionPill, Button, ButtonBase, Disclosure, ProgressBar, Select, Skeleton } from '@replica/ui';
 import { Global } from '@emotion/react';
 import {
   useCallback,
@@ -740,7 +740,7 @@ function FollowupView({
               Предпросмотр тарифа
               <div>
                 {(['free', 'team'] as const).map((id) => (
-                  <button
+                  <ButtonBase
                     key={id}
                     type="button"
                     aria-pressed={id === plan}
@@ -752,7 +752,7 @@ function FollowupView({
                       {id === 'team' && <path d="M16 5a3 3 0 0 1 0 6m2 3q4 1 4 6" />}
                     </svg>
                     {id === 'team' ? 'Team' : 'Free'}
-                  </button>
+                  </ButtonBase>
                 ))}
               </div>
             </PlanChooser>
@@ -806,7 +806,7 @@ function FollowupView({
                   icon: 'M3 4h18v14H9l-5 4v-4H3zM10 9a2 2 0 1 1 3 2l-1 1M12 15h.01' },
               ] as const).map(({ id, label, count, tone, icon }) => (
                 <KpiCard key={id} className="rf-metric" $tone={tone}>
-                  <button
+                  <ButtonBase
                     type="button"
                     aria-controls={`rf-${id}`}
                     onClick={(event) => {
@@ -825,7 +825,7 @@ function FollowupView({
                       </svg>
                     </span>
                     <span>{label}</span>
-                  </button>
+                  </ButtonBase>
                 </KpiCard>
               ))}
             </KpiGrid>
