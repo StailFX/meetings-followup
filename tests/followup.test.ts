@@ -30,13 +30,21 @@ test.each(['2026-12-10', '2026-12-11'])('выполненное поручени
   expect(result.upcoming).toEqual([]);
 });
 
-test.each(['pending', 'rejected'])('назначение %s не попадает в сводку', (assignmentState) => {
+test.each(['pending', 'rejected'] as const)('назначение %s не попадает в принятые счётчики, но попадает в unconfirmed с важностью', (assignmentState) => {
   const result = getFollowup([
-    task('2026-12-10', { assignmentState }),
-    task('2026-12-11', { id: 'second', assignmentState }),
+    task('2026-12-10', { id: 'over', assignmentState }),
+    task('2026-12-11', { id: 'soon', assignmentState }),
+    task('2026-12-25', { id: 'later', assignmentState }),
   ], [], '2026-12-11');
   expect(result.overdue).toEqual([]);
   expect(result.upcoming).toEqual([]);
+  expect(result.unconfirmed.map((item) => [item.task.id, item.assignmentState, item.urgency])).toEqual([
+    ['over', assignmentState, 'overdue'],
+    ['soon', assignmentState, 'soon'],
+    ['later', assignmentState, 'normal'],
+  ]);
+  expect(ids(assignmentState === 'pending' ? result.pending : result.rejected)).toEqual(['over', 'soon', 'later']);
+  expect(assignmentState === 'pending' ? result.rejected : result.pending).toEqual([]);
 });
 
 test.each([
@@ -56,7 +64,14 @@ test('закрытие сметы убирает только её из ближ
 });
 
 test('пустые входные данные дают пустые списки', () => {
-  expect(getFollowup([], [], '2026-12-11')).toEqual({ overdue: [], upcoming: [], openQuestions: [] });
+  expect(getFollowup([], [], '2026-12-11')).toEqual({
+    overdue: [],
+    upcoming: [],
+    openQuestions: [],
+    unconfirmed: [],
+    pending: [],
+    rejected: [],
+  });
 });
 
 test('поручение без календарного срока не считается просроченным', () => {
@@ -77,4 +92,45 @@ test('поручения без срока (null, пустая строка ил
   ], [], '2026-12-11');
   expect(result.overdue).toEqual([]);
   expect(result.upcoming).toEqual([]);
+});
+
+test('непринятые поручения сортируются по важности и сроку, а выполненные исключаются', () => {
+  const result = getFollowup([
+    task('', { id: 'p-nodate', assignmentState: 'pending' }),
+    task('2026-12-22', { id: 'p-later', assignmentState: 'pending' }),
+    task('2026-12-15', { id: 'p-soon', assignmentState: 'pending' }),
+    task('2026-12-10', { id: 'p-over', assignmentState: 'pending' }),
+    task('2026-12-25', { id: 'r-later', assignmentState: 'rejected' }),
+    task('2026-12-12', { id: 'r-soon', assignmentState: 'rejected' }),
+    task('2026-12-09', { id: 'r-over', assignmentState: 'rejected' }),
+    task('2026-12-08', { id: 'p-done', assignmentState: 'pending', status: 'done' }),
+    task('2026-12-08', { id: 'r-done', assignmentState: 'rejected', status: 'done' }),
+    task('2026-12-11', { id: 'acc-soon', assignmentState: 'accepted' }),
+  ], [], '2026-12-11');
+
+  expect(ids(result.overdue)).toEqual([]);
+  expect(ids(result.upcoming)).toEqual(['acc-soon']);
+  expect(result.unconfirmed.map((item) => [item.task.id, item.assignmentState, item.urgency])).toEqual([
+    ['r-over', 'rejected', 'overdue'],
+    ['p-over', 'pending', 'overdue'],
+    ['r-soon', 'rejected', 'soon'],
+    ['r-later', 'rejected', 'normal'],
+    ['p-soon', 'pending', 'soon'],
+    ['p-later', 'pending', 'normal'],
+    ['p-nodate', 'pending', 'normal'],
+  ]);
+  expect(ids(result.rejected)).toEqual(['r-over', 'r-soon', 'r-later']);
+  expect(ids(result.pending)).toEqual(['p-over', 'p-soon', 'p-later', 'p-nodate']);
+});
+
+test('при принятии поручение переходит из unconfirmed в ближайшие сроки ровно один раз', () => {
+  const pendingTask = task('2026-12-18', { id: 't-move', assignmentState: 'pending' });
+  const before = getFollowup([pendingTask], [], '2026-12-14');
+  expect(before.upcoming).toEqual([]);
+  expect(before.unconfirmed.map((item) => item.task.id)).toEqual(['t-move']);
+
+  const after = getFollowup([{ ...pendingTask, assignmentState: 'accepted' }], [], '2026-12-14');
+  expect(ids(after.upcoming)).toEqual(['t-move']);
+  expect(after.unconfirmed).toEqual([]);
+  expect(after.pending).toEqual([]);
 });

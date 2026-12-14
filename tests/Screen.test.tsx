@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Screen from '../src/Screen';
 
@@ -245,7 +245,7 @@ test.each(['owner', 'lead', 'member', 'viewer'] as const)('права роли %
   const editable = role === 'owner' || role === 'lead';
   expect(screen.queryAllByRole('button', { name: /Закрыть вопрос/ })).toHaveLength(editable ? 1 : 0);
   expect(screen.queryAllByRole('link', { name: 'В повестку' })).toHaveLength(editable ? 1 : 0);
-  expect(screen.queryAllByRole('group', { name: 'Тариф' })).toHaveLength(role === 'owner' ? 1 : 0);
+  expect(screen.queryAllByRole('group', { name: 'Предпросмотр тарифа' })).toHaveLength(role === 'owner' ? 1 : 0);
   expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
   expect(screen.getByRole('combobox', { name: 'Область сводки' })).toBeVisible();
 });
@@ -297,4 +297,188 @@ test('неделя учитывает календарную дату коман
   expect(screen.getByRole('button', { name: /29 декабря 2026/ })).toBeVisible();
   expect(screen.getByRole('button', { name: /4 января 2027/ })).toBeVisible();
   expect(screen.queryByRole('button', { name: /5 января 2027/ })).not.toBeInTheDocument();
+});
+
+test('непринятые и отклонённые поручения выводятся в отдельной видимой группе с важностью, датой, ссылками и фильтрацией по области', async () => {
+  const user = userEvent.setup();
+  const navigate = jest.fn();
+  const liveServices = {
+    listMeetings: jest.fn().mockResolvedValue([
+      { id: 'm1', title: 'Смета' },
+      { id: 'm2', title: 'Договор' },
+    ]),
+    listTasks: jest.fn().mockResolvedValue([
+      {
+        id: 't-acc',
+        meetingId: 'm1',
+        meetingTitle: 'Смета',
+        title: 'Принятое поручение',
+        assignee: 'Анна',
+        dueDate: '2026-12-18',
+        status: 'todo',
+        assignmentState: 'accepted',
+      },
+      {
+        id: 't-pend-soon',
+        meetingId: 'm1',
+        meetingTitle: 'Смета',
+        title: 'Ожидает ответа по смете',
+        assignee: 'Иван',
+        dueDate: '2026-12-18',
+        status: 'todo',
+        assignmentState: 'pending',
+        source: { meetingId: 'm1', segmentId: 'seg-p1' },
+      },
+      {
+        id: 't-pend-over',
+        meetingId: 'm2',
+        meetingTitle: 'Договор',
+        title: 'Просрочено без ответа',
+        assignee: 'Олег',
+        dueDate: '2026-12-12',
+        status: 'todo',
+        assignmentState: 'pending',
+        source: { meetingId: 'm2', segmentId: 'seg-p2' },
+      },
+      {
+        id: 't-rej',
+        meetingId: 'm2',
+        meetingTitle: 'Договор',
+        title: 'Отказ по договору',
+        assignee: 'Мария',
+        dueDate: '2026-12-25',
+        status: 'todo',
+        assignmentState: 'rejected',
+      },
+      {
+        id: 't-done',
+        meetingId: 'm2',
+        meetingTitle: 'Договор',
+        title: 'Закрытая неподтверждённая',
+        assignee: 'Олег',
+        dueDate: '2026-12-12',
+        status: 'done',
+        assignmentState: 'pending',
+      },
+    ]),
+    listQuestions: jest.fn().mockResolvedValue([]),
+    setQuestionStatus: jest.fn(),
+  };
+
+  render(
+    <Screen
+      context={{
+        basePath: '/',
+        navigate,
+        services: liveServices,
+        asOfDate: '2026-12-14',
+        embedded: true,
+      }}
+    />,
+  );
+
+  const unconfirmed = await screen.findByRole('region', { name: 'Без подтверждения' });
+  expect(unconfirmed).toBeVisible();
+  expect(counters()).toEqual(['0', '1', '0']);
+  expect(within(unconfirmed).getByText('Отказ: 1')).toBeVisible();
+  expect(within(unconfirmed).getByText('Ожидают ответа: 2')).toBeVisible();
+  expect(within(unconfirmed).getByText(/Не входят в счётчики принятых сроков/)).toBeVisible();
+  expect(within(unconfirmed).queryByText('Принятое поручение')).not.toBeInTheDocument();
+  expect(within(unconfirmed).queryByText('Закрытая неподтверждённая')).not.toBeInTheDocument();
+
+  const items = within(unconfirmed).getAllByRole('listitem');
+  expect(items.map((item) => item.querySelector('h3')?.textContent)).toEqual([
+    'Просрочено без ответа',
+    'Отказ по договору',
+    'Ожидает ответа по смете',
+  ]);
+
+  expect(within(items[0]).getByText('Срок прошёл')).toBeVisible();
+  expect(within(items[0]).getByText(/12\.12\.2026/)).toBeVisible();
+  const overdueTaskLink = within(items[0]).getByRole('link', { name: 'К задаче' });
+  expect(overdueTaskLink).toHaveAttribute('href', '/board/tasks/t-pend-over');
+  await user.click(overdueTaskLink);
+  expect(navigate).toHaveBeenCalledWith('/board/tasks/t-pend-over');
+  await user.click(within(items[0]).getByRole('link', { name: 'К цитате ↗' }));
+  expect(navigate).toHaveBeenCalledWith('/sources/m2/segments/seg-p2');
+
+  expect(within(items[1]).getByText('Отказ · переназначить')).toBeVisible();
+  expect(within(items[1]).getByText(/25\.12\.2026/)).toBeVisible();
+  const rejectedTaskLink = within(items[1]).getByRole('link', { name: 'Переназначить' });
+  expect(rejectedTaskLink).toHaveAttribute('href', '/board/tasks/t-rej');
+  await user.click(rejectedTaskLink);
+  expect(navigate).toHaveBeenCalledWith('/board/tasks/t-rej');
+
+  expect(within(items[2]).getByText('Скоро срок')).toBeVisible();
+  expect(within(items[2]).getByText(/18\.12\.2026/)).toBeVisible();
+  const soonTaskLink = within(items[2]).getByRole('link', { name: 'К задаче' });
+  expect(soonTaskLink).toHaveAttribute('href', '/board/tasks/t-pend-soon');
+  await user.click(soonTaskLink);
+  expect(navigate).toHaveBeenCalledWith('/board/tasks/t-pend-soon');
+
+  // Фильтр области одинаково влияет на принятые и неподтверждённые поручения
+  await user.click(screen.getByRole('combobox', { name: 'Область сводки' }));
+  await user.click(screen.getByRole('option', { name: 'Смета' }));
+  expect(within(unconfirmed).getAllByRole('listitem')).toHaveLength(1);
+  expect(within(unconfirmed).getByText('Ожидает ответа по смете')).toBeVisible();
+  expect(within(unconfirmed).queryByText('Отказ по договору')).not.toBeInTheDocument();
+  expect(counters()).toEqual(['0', '1', '0']);
+
+  // Free ограничивает обзор одной встречей и для новой группы
+  await user.click(screen.getByRole('button', { name: 'Free' }));
+  await user.click(screen.getByRole('combobox', { name: 'Область сводки' }));
+  await user.click(screen.getByRole('option', { name: 'Договор' }));
+  expect(within(unconfirmed).getAllByRole('listitem')).toHaveLength(2);
+  expect(within(unconfirmed).getByText('Отказ по договору')).toBeVisible();
+  expect(within(unconfirmed).queryByText('Ожидает ответа по смете')).not.toBeInTheDocument();
+  expect(counters()).toEqual(['0', '0', '0']);
+});
+
+test('при принятии задача переходит из группы без подтверждения в ближайшие сроки ровно один раз', async () => {
+  let taskListener: (() => void) | undefined;
+  let currentTasks = [
+    {
+      id: 't-18',
+      meetingId: 'm1',
+      meetingTitle: 'Планёрка',
+      title: 'Подготовить отчёт',
+      assignee: 'Анна',
+      dueDate: '2026-12-18',
+      status: 'todo',
+      assignmentState: 'pending',
+    },
+  ];
+  const services = {
+    listMeetings: jest.fn().mockResolvedValue([{ id: 'm1', title: 'Планёрка' }]),
+    listTasks: jest.fn(async () => currentTasks),
+    listQuestions: jest.fn().mockResolvedValue([]),
+    setQuestionStatus: jest.fn(),
+    subscribe: jest.fn((entity: 'task' | 'question' | 'run', cb: () => void) => {
+      if (entity === 'task') taskListener = cb;
+      return () => {};
+    }),
+  };
+
+  render(<Screen context={{ basePath: '/', services, asOfDate: '2026-12-14', embedded: true }} />);
+  const unconfirmed = await screen.findByRole('region', { name: 'Без подтверждения' });
+  expect(within(unconfirmed).getByText('Подготовить отчёт')).toBeVisible();
+  expect(counters()).toEqual(['0', '0', '0']);
+
+  currentTasks = [{ ...currentTasks[0], assignmentState: 'accepted' }];
+  await act(async () => {
+    taskListener?.();
+  });
+
+  expect(await screen.findByRole('region', { name: 'Ближайшие сроки' })).toHaveTextContent('Подготовить отчёт');
+  expect(screen.queryByRole('region', { name: 'Без подтверждения' })).not.toBeInTheDocument();
+  expect(screen.getAllByText('Подготовить отчёт')).toHaveLength(1);
+  expect(counters()).toEqual(['0', '1', '0']);
+});
+
+test('тариф явно отмечен как предпросмотр и демонстрация без оформления подписки', () => {
+  render(<Screen />);
+  expect(screen.getByRole('group', { name: 'Предпросмотр тарифа' })).toBeVisible();
+  const tariffCard = screen.getByRole('region', { name: 'Командный тариф' });
+  expect(within(tariffCard).getByText('Демонстрация')).toBeVisible();
+  expect(within(tariffCard).getByText(/не оформляет подписку/)).toBeVisible();
 });

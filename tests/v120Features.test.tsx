@@ -20,7 +20,7 @@ describe('Monetization feature flag', () => {
     render(<Screen monetizationEnabled={false} />);
 
     expect(screen.getByRole('heading', { name: 'Сводка команды' })).toBeVisible();
-    expect(screen.queryByLabelText('Тариф')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Предпросмотр тарифа')).not.toBeInTheDocument();
     expect(screen.queryByText('Командный тариф')).not.toBeInTheDocument();
     expect(screen.queryByText('Бесплатный тариф')).not.toBeInTheDocument();
     expect(screen.queryByText(/Осталось разборов:/)).not.toBeInTheDocument();
@@ -39,7 +39,7 @@ describe('Monetization feature flag', () => {
 
   test('поддерживает отключение монетизации через context.flags.monetization', () => {
     render(<Screen context={{ basePath: '/', flags: { monetization: false } }} />);
-    expect(screen.queryByLabelText('Тариф')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Предпросмотр тарифа')).not.toBeInTheDocument();
     expect(screen.queryByText('Командный тариф')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Сводка команды' })).toBeVisible();
   });
@@ -212,7 +212,7 @@ describe('entry.tsx BroJS runtime wiring & mount guard', () => {
         flags: { monetization: false },
       });
     });
-    expect(screen.queryByLabelText('Тариф')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Предпросмотр тарифа')).not.toBeInTheDocument();
     expect(screen.queryByText('Командный тариф')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Сводка команды' })).toBeVisible();
 

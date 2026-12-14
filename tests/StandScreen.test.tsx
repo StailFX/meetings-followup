@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Screen from '../src/Screen';
 import { calendarDate } from '../src/standData';
@@ -21,25 +21,34 @@ function installApi() {
     setQuestions: (value: typeof questions) => { questions = value; } };
 }
 
-test('серверный вопрос и ссылка; pending исключён; встречи из обоих списков; нет записи в localStorage', async () => {
+test('серверный вопрос и ссылка; pending в отдельной группе и не в принятых счётчиках; встречи из обоих списков; нет записи в localStorage', async () => {
   installApi();
   localStorage.setItem('replica:demo:demo:followup:questions:v1', JSON.stringify({ q: 'closed' }));
   const setItem = jest.spyOn(Storage.prototype, 'setItem');
   const user = userEvent.setup();
   render(<Screen mode="stand" />);
   expect(await screen.findByText('Вопрос со стенда')).toBeVisible();
-  expect(screen.queryByText('Поручение со стенда')).not.toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'К исходной реплике' })).toHaveAttribute('href', '/?runId=run-2&segmentId=s3');
+  const unconfirmed = screen.getByRole('region', { name: 'Без подтверждения' });
+  expect(within(unconfirmed).getByText('Поручение со стенда')).toBeVisible();
+  expect(within(unconfirmed).getByRole('link', { name: 'К задаче' })).toHaveAttribute('href', '/board/tasks/t');
+  expect(within(unconfirmed).getByRole('link', { name: 'К исходной реплике' })).toHaveAttribute('href', '/?runId=run-1&segmentId=s2');
+  expect(within(screen.getByRole('region', { name: 'Просрочено' })).queryByText('Поручение со стенда')).not.toBeInTheDocument();
+  expect(within(screen.getByRole('region', { name: 'Ближайшие сроки' })).queryByText('Поручение со стенда')).not.toBeInTheDocument();
+  expect(Array.from(screen.getByLabelText('Показатели сводки').querySelectorAll('strong'), (node) => node.textContent)).toEqual(['0', '0', '1']);
+  const questionsRegion = screen.getByRole('region', { name: 'Вопросы встреч' });
+  expect(within(questionsRegion).getByRole('link', { name: 'К исходной реплике' })).toHaveAttribute('href', '/?runId=run-2&segmentId=s3');
   await user.click(await screen.findByRole('combobox', { name: 'Область сводки' }));
   expect(screen.getByRole('option', { name: 'meeting-1' })).toBeInTheDocument();
   expect(screen.getByRole('option', { name: 'meeting-2' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /Закрыть/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('group', { name: 'Предпросмотр тарифа' })).not.toBeInTheDocument();
   expect(screen.queryByText('Тариф')).not.toBeInTheDocument();
   expect(screen.queryByText(/Данные стенда/)).not.toBeInTheDocument();
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   expect(setItem).not.toHaveBeenCalled();
   await user.click(screen.getByRole('option', { name: 'meeting-1' }));
   expect(screen.queryByText('Вопрос со стенда')).not.toBeInTheDocument();
+  expect(within(screen.getByRole('region', { name: 'Без подтверждения' })).getByText('Поручение со стенда')).toBeVisible();
 });
 
 test('обновление: новый вопрос, принятие поручения, done; сессия вызывается один раз', async () => {
@@ -52,7 +61,9 @@ test('обновление: новый вопрос, принятие поруч
   api.setTasks([{ ...task, assignmentState: 'accepted' }]);
   await user.click(screen.getByRole('button', { name: 'Обновить сводку' }));
   expect(await screen.findByText('Вопрос со стенда')).toBeVisible();
-  expect(screen.getByText('Поручение со стенда')).toBeVisible();
+  expect(screen.queryByRole('region', { name: 'Без подтверждения' })).not.toBeInTheDocument();
+  expect(within(screen.getByRole('region', { name: 'Ближайшие сроки' })).getByText('Поручение со стенда')).toBeVisible();
+  expect(screen.getAllByText('Поручение со стенда')).toHaveLength(1);
   api.setTasks([{ ...task, assignmentState: 'accepted', status: 'done' }]);
   await user.click(screen.getByRole('button', { name: 'Обновить сводку' }));
   await screen.findByRole('button', { name: 'Обновить сводку' });

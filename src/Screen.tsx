@@ -23,9 +23,11 @@ import {
   type Question,
   type QuestionStatus,
   type Task,
+  type UnconfirmedTaskItem,
 } from './followup';
 import {
   Badge,
+  BadgeGroup,
   BrandLink,
   BrandMark,
   ColumnsGrid,
@@ -73,6 +75,16 @@ import {
   TopNavActive,
   TopNavGroup,
   TopNavLink,
+  UnconfirmedActions,
+  UnconfirmedHead,
+  UnconfirmedHeading,
+  UnconfirmedList,
+  UnconfirmedMain,
+  UnconfirmedMeta,
+  UnconfirmedNote,
+  UnconfirmedRow,
+  UnconfirmedSection,
+  UnconfirmedTitle,
   WarningBanner,
 } from './Screen.styles';
 import {
@@ -323,6 +335,100 @@ function SourceLink({
   return legacyHref ? <ActionPill href={legacyHref}>К исходной реплике</ActionPill> : null;
 }
 
+function TaskBoardLink({
+  taskId,
+  context,
+  isStand,
+  children,
+}: {
+  taskId: string;
+  context?: FollowupContext;
+  isStand?: boolean;
+  children: ReactNode;
+}) {
+  const boardHref =
+    isStand && !context?.navigate && isBrojsHost()
+      ? `/meetings-intake#${taskPath(taskId)}`
+      : null;
+  if (boardHref) {
+    return <ActionPill href={boardHref}>{children}</ActionPill>;
+  }
+  return (
+    <NavLink path={taskPath(taskId)} context={context}>
+      {children}
+    </NavLink>
+  );
+}
+
+function UnconfirmedGroup({
+  items,
+  pendingCount,
+  rejectedCount,
+  meetingTitles,
+  context,
+  isStand,
+}: {
+  items: readonly UnconfirmedTaskItem[];
+  pendingCount: number;
+  rejectedCount: number;
+  meetingTitles: Map<string, string>;
+  context?: FollowupContext;
+  isStand?: boolean;
+}) {
+  if (items.length === 0) return null;
+  return (
+    <UnconfirmedSection id="rf-unconfirmed" tabIndex={-1} aria-labelledby="rf-unconfirmed-title">
+      <UnconfirmedHead>
+        <div>
+          <SectionTitle id="rf-unconfirmed-title">Без подтверждения</SectionTitle>
+          <UnconfirmedNote>Не входят в счётчики принятых сроков.</UnconfirmedNote>
+        </div>
+        <BadgeGroup>
+          {rejectedCount > 0 && <Badge $tone="danger">Отказ: {rejectedCount}</Badge>}
+          {pendingCount > 0 && <Badge $tone="wait">Ожидают ответа: {pendingCount}</Badge>}
+        </BadgeGroup>
+      </UnconfirmedHead>
+      <UnconfirmedList>
+        {items.map(({ task, assignmentState, urgency }) => {
+          const priority =
+            urgency === 'overdue' || assignmentState === 'rejected'
+              ? 'critical'
+              : urgency === 'soon'
+                ? 'high'
+                : 'normal';
+          const meetingLabel =
+            task.meetingTitle || meetingTitles.get(task.meetingId) || task.meetingId;
+          return (
+            <UnconfirmedRow key={task.id} $priority={priority}>
+              <UnconfirmedMain>
+                <UnconfirmedHeading>
+                  <UnconfirmedTitle>{task.title}</UnconfirmedTitle>
+                  {assignmentState === 'rejected' ? (
+                    <Badge $tone="danger">Отказ · переназначить</Badge>
+                  ) : (
+                    <Badge $tone="neutral">Ожидает ответа</Badge>
+                  )}
+                  {urgency === 'overdue' && <Badge $tone="danger">Срок прошёл</Badge>}
+                  {urgency === 'soon' && <Badge $tone="wait">Скоро срок</Badge>}
+                </UnconfirmedHeading>
+                <UnconfirmedMeta>
+                  {task.assignee || 'Без исполнителя'} · {formatDate(task.dueDate)} · {meetingLabel}
+                </UnconfirmedMeta>
+              </UnconfirmedMain>
+              <UnconfirmedActions>
+                <TaskBoardLink taskId={task.id} context={context} isStand={isStand}>
+                  {assignmentState === 'rejected' ? 'Переназначить' : 'К задаче'}
+                </TaskBoardLink>
+                <SourceLink record={task} context={context} />
+              </UnconfirmedActions>
+            </UnconfirmedRow>
+          );
+        })}
+      </UnconfirmedList>
+    </UnconfirmedSection>
+  );
+}
+
 function TaskList({
   tasks,
   meetingTitles,
@@ -337,36 +443,26 @@ function TaskList({
   if (tasks.length === 0) return <EmptyText>Поручений на эти даты нет.</EmptyText>;
   return (
     <ItemList>
-      {tasks.map((task) => {
-        const boardHref =
-          isStand && !context?.navigate && isBrojsHost()
-            ? `/meetings-intake#${taskPath(task.id)}`
-            : null;
-        return (
-          <TaskItem key={task.id}>
-            <ItemHeading>
-              <ItemTitle>{task.title}</ItemTitle>
-              <StatusPill>{task.status === 'in_progress' ? 'В работе' : 'К работе'}</StatusPill>
-            </ItemHeading>
-            <MetaText>
-              {task.assignee || 'Без исполнителя'} · {formatDate(task.dueDate)}
-            </MetaText>
-            <MetaText>
-              Встреча: {task.meetingTitle || meetingTitles.get(task.meetingId) || task.meetingId}
-            </MetaText>
-            <ItemFoot>
-              {boardHref ? (
-                <ActionPill href={boardHref}>Карточка на доске</ActionPill>
-              ) : (
-                <NavLink path={taskPath(task.id)} context={context}>
-                  Карточка на доске
-                </NavLink>
-              )}
-              <SourceLink record={task} context={context} />
-            </ItemFoot>
-          </TaskItem>
-        );
-      })}
+      {tasks.map((task) => (
+        <TaskItem key={task.id}>
+          <ItemHeading>
+            <ItemTitle>{task.title}</ItemTitle>
+            <StatusPill>{task.status === 'in_progress' ? 'В работе' : 'К работе'}</StatusPill>
+          </ItemHeading>
+          <MetaText>
+            {task.assignee || 'Без исполнителя'} · {formatDate(task.dueDate)}
+          </MetaText>
+          <MetaText>
+            Встреча: {task.meetingTitle || meetingTitles.get(task.meetingId) || task.meetingId}
+          </MetaText>
+          <ItemFoot>
+            <TaskBoardLink taskId={task.id} context={context} isStand={isStand}>
+              Карточка на доске
+            </TaskBoardLink>
+            <SourceLink record={task} context={context} />
+          </ItemFoot>
+        </TaskItem>
+      ))}
     </ItemList>
   );
 }
@@ -530,7 +626,11 @@ function FollowupView({
 
   const scopedTasks = selectMeetingItems(tasks, meetingId);
   const scopedQuestions = selectMeetingItems(questions, meetingId);
-  const { overdue, upcoming, openQuestions } = getFollowup(scopedTasks, scopedQuestions, asOfDate);
+  const { overdue, upcoming, openQuestions, unconfirmed, pending, rejected } = getFollowup(
+    scopedTasks,
+    scopedQuestions,
+    asOfDate,
+  );
   const closedQuestions = scopedQuestions.filter((question) => question.status === 'closed');
 
   const canToggleQuestion = (question: Question) => {
@@ -632,8 +732,8 @@ function FollowupView({
         )}
         <ControlPanel>
           {showPlanChooser && (
-            <PlanChooser role="group" aria-label="Тариф">
-              Тариф
+            <PlanChooser role="group" aria-label="Предпросмотр тарифа">
+              Предпросмотр тарифа
               <div>
                 {(['free', 'team'] as const).map((id) => (
                   <button
@@ -681,8 +781,8 @@ function FollowupView({
           ) : monetizationEnabled ? (
             <ControlHint>
               {access.teamOverview
-                ? 'Team объединяет поручения и вопросы нескольких встреч.'
-                : 'Free показывает выбранную встречу. Общий обзор доступен в Team.'}
+                ? 'Демонстрация Team: общий обзор сроков, ожидающих ответа и вопросов по всем встречам.'
+                : 'Демонстрация Free: обзор одной выбранной встречи. Общий список сроков и ожидающих ответа доступен в Team.'}
             </ControlHint>
           ) : null}
         </ControlPanel>
@@ -725,6 +825,14 @@ function FollowupView({
                 </KpiCard>
               ))}
             </KpiGrid>
+            <UnconfirmedGroup
+              items={unconfirmed}
+              pendingCount={pending.length}
+              rejectedCount={rejected.length}
+              meetingTitles={meetingTitles}
+              context={context}
+              isStand={isStand}
+            />
             <ColumnsGrid>
               <ColumnStack>
                 <SectionCard id="rf-overdue" tabIndex={-1} aria-labelledby="rf-overdue-title">
@@ -844,7 +952,10 @@ function FollowupView({
                       <SectionTitle id="rf-plan-title">
                         {effectivePlan === 'team' ? 'Командный тариф' : 'Бесплатный тариф'}
                       </SectionTitle>
-                      <Badge $tone="done">{effectivePlan === 'team' ? 'Team' : 'Free'}</Badge>
+                      <BadgeGroup>
+                        <Badge $tone="neutral">Демонстрация</Badge>
+                        <Badge $tone="done">{effectivePlan === 'team' ? 'Team' : 'Free'}</Badge>
+                      </BadgeGroup>
                     </SectionHead>
                     <TariffPrice>
                       {effectivePlan === 'team' ? '1 490 ₽ / месяц за команду' : '0 ₽'}
@@ -873,9 +984,11 @@ function FollowupView({
                         )}
                       </>
                     )}
-                    {canManagePlan && !isStand && (
-                      <MetaText>Выбор тарифа меняет вид сводки и не оформляет подписку.</MetaText>
-                    )}
+                    <MetaText>
+                      {canManagePlan && !isStand
+                        ? 'Предпросмотр тарифа: переключатель меняет вид сводки и не оформляет подписку.'
+                        : 'Демонстрация условий тарифа · оплата и подписка здесь не оформляются.'}
+                    </MetaText>
                   </TariffCard>
                 )}
               </ColumnStack>
