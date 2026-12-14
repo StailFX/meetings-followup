@@ -376,12 +376,14 @@ function UnconfirmedGroup({
   isStand?: boolean;
 }) {
   if (items.length === 0) return null;
+  const canReassignRejected =
+    context?.auth?.role === 'owner' || context?.auth?.role === 'lead';
   return (
     <UnconfirmedSection id="rf-unconfirmed" tabIndex={-1} aria-labelledby="rf-unconfirmed-title">
       <UnconfirmedHead>
         <div>
           <SectionTitle id="rf-unconfirmed-title">Без подтверждения</SectionTitle>
-          <UnconfirmedNote>Не входят в счётчики принятых сроков.</UnconfirmedNote>
+          <UnconfirmedNote>Эти поручения ещё не приняты. Их сроки показаны отдельно.</UnconfirmedNote>
         </div>
         <BadgeGroup>
           {rejectedCount > 0 && <Badge $tone="danger">Отказ: {rejectedCount}</Badge>}
@@ -404,7 +406,9 @@ function UnconfirmedGroup({
                 <UnconfirmedHeading>
                   <UnconfirmedTitle>{task.title}</UnconfirmedTitle>
                   {assignmentState === 'rejected' ? (
-                    <Badge $tone="danger">Отказ · переназначить</Badge>
+                    <Badge $tone="danger">
+                      {canReassignRejected ? 'Отказ · переназначить' : 'Отказ'}
+                    </Badge>
                   ) : (
                     <Badge $tone="neutral">Ожидает ответа</Badge>
                   )}
@@ -417,7 +421,7 @@ function UnconfirmedGroup({
               </UnconfirmedMain>
               <UnconfirmedActions>
                 <TaskBoardLink taskId={task.id} context={context} isStand={isStand}>
-                  {assignmentState === 'rejected' ? 'Переназначить' : 'К задаче'}
+                  {assignmentState === 'rejected' && canReassignRejected ? 'Переназначить' : 'К задаче'}
                 </TaskBoardLink>
                 <SourceLink record={task} context={context} />
               </UnconfirmedActions>
@@ -440,7 +444,7 @@ function TaskList({
   context?: FollowupContext;
   isStand?: boolean;
 }) {
-  if (tasks.length === 0) return <EmptyText>Поручений на эти даты нет.</EmptyText>;
+  if (tasks.length === 0) return <EmptyText>Принятых поручений на эти даты нет.</EmptyText>;
   return (
     <ItemList>
       {tasks.map((task) => (

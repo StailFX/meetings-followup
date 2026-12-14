@@ -107,7 +107,7 @@ test('в живом режиме с пустыми встречами Free не 
     setQuestionStatus: jest.fn(),
   };
   const { unmount } = render(<Screen context={{ basePath: '/', navigate, services: emptyServices, asOfDate: '2026-12-11' }} />);
-  expect(await screen.findAllByText('Поручений на эти даты нет.')).toHaveLength(2);
+  expect(await screen.findAllByText('Принятых поручений на эти даты нет.')).toHaveLength(2);
   await user.click(await screen.findByRole('button', { name: 'Free' }));
   expect(screen.getByRole('button', { name: 'Free' })).toHaveAttribute('aria-pressed', 'true');
   expect(counters()).toEqual(['0', '0', '0']);
@@ -382,7 +382,7 @@ test('непринятые и отклонённые поручения выво
   expect(counters()).toEqual(['0', '1', '0']);
   expect(within(unconfirmed).getByText('Отказ: 1')).toBeVisible();
   expect(within(unconfirmed).getByText('Ожидают ответа: 2')).toBeVisible();
-  expect(within(unconfirmed).getByText(/Не входят в счётчики принятых сроков/)).toBeVisible();
+  expect(within(unconfirmed).getByText('Эти поручения ещё не приняты. Их сроки показаны отдельно.')).toBeVisible();
   expect(within(unconfirmed).queryByText('Принятое поручение')).not.toBeInTheDocument();
   expect(within(unconfirmed).queryByText('Закрытая неподтверждённая')).not.toBeInTheDocument();
 
@@ -402,10 +402,12 @@ test('непринятые и отклонённые поручения выво
   await user.click(within(items[0]).getByRole('link', { name: 'К цитате ↗' }));
   expect(navigate).toHaveBeenCalledWith('/sources/m2/segments/seg-p2');
 
-  expect(within(items[1]).getByText('Отказ · переназначить')).toBeVisible();
+  expect(within(items[1]).getByText('Отказ')).toBeVisible();
+  expect(within(items[1]).queryByText('Отказ · переназначить')).not.toBeInTheDocument();
   expect(within(items[1]).getByText(/25\.12\.2026/)).toBeVisible();
-  const rejectedTaskLink = within(items[1]).getByRole('link', { name: 'Переназначить' });
+  const rejectedTaskLink = within(items[1]).getByRole('link', { name: 'К задаче' });
   expect(rejectedTaskLink).toHaveAttribute('href', '/board/tasks/t-rej');
+  expect(within(items[1]).queryByRole('link', { name: 'Переназначить' })).not.toBeInTheDocument();
   await user.click(rejectedTaskLink);
   expect(navigate).toHaveBeenCalledWith('/board/tasks/t-rej');
 
@@ -481,4 +483,65 @@ test('тариф явно отмечен как предпросмотр и де
   const tariffCard = screen.getByRole('region', { name: 'Командный тариф' });
   expect(within(tariffCard).getByText('Демонстрация')).toBeVisible();
   expect(within(tariffCard).getByText(/не оформляет подписку/)).toBeVisible();
+});
+
+test.each([
+  ['owner' as const, true],
+  ['lead' as const, true],
+  ['member' as const, false],
+  ['viewer' as const, false],
+  [undefined, false],
+])('при отказе подпись «Переназначить» показывается только для owner/lead (роль: %s)', async (role, canReassign) => {
+  const user = userEvent.setup();
+  const navigate = jest.fn();
+  const services = {
+    listMeetings: jest.fn().mockResolvedValue([{ id: 'm1', title: 'Договор' }]),
+    listTasks: jest.fn().mockResolvedValue([
+      {
+        id: 't-rej',
+        meetingId: 'm1',
+        meetingTitle: 'Договор',
+        title: 'Отказ по договору',
+        assignee: 'Мария',
+        dueDate: '2026-12-25',
+        status: 'todo',
+        assignmentState: 'rejected',
+      },
+    ]),
+    listQuestions: jest.fn().mockResolvedValue([]),
+    setQuestionStatus: jest.fn(),
+  };
+
+  render(
+    <Screen
+      context={{
+        basePath: '/',
+        navigate,
+        services,
+        asOfDate: '2026-12-14',
+        embedded: true,
+        ...(role ? { auth: { role } } : {}),
+      }}
+    />,
+  );
+
+  const unconfirmed = await screen.findByRole('region', { name: 'Без подтверждения' });
+  const item = within(unconfirmed).getByRole('listitem');
+  if (canReassign) {
+    expect(within(item).getByText('Отказ · переназначить')).toBeVisible();
+    expect(within(item).queryByText('Отказ')).not.toBeInTheDocument();
+    const link = within(item).getByRole('link', { name: 'Переназначить' });
+    expect(link).toHaveAttribute('href', '/board/tasks/t-rej');
+    expect(within(item).queryByRole('link', { name: 'К задаче' })).not.toBeInTheDocument();
+    await user.click(link);
+    expect(navigate).toHaveBeenCalledWith('/board/tasks/t-rej');
+  } else {
+    expect(within(item).getByText('Отказ')).toBeVisible();
+    expect(within(item).queryByText('Отказ · переназначить')).not.toBeInTheDocument();
+    const link = within(item).getByRole('link', { name: 'К задаче' });
+    expect(link).toHaveAttribute('href', '/board/tasks/t-rej');
+    expect(within(item).queryByRole('link', { name: 'Переназначить' })).not.toBeInTheDocument();
+    await user.click(link);
+    expect(navigate).toHaveBeenCalledWith('/board/tasks/t-rej');
+  }
 });
