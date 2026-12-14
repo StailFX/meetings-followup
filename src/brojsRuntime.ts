@@ -166,25 +166,45 @@ function safeCall<T>(fn: () => T): T | undefined {
   }
 }
 
+const MONETIZATION_BROJS_APPS = ['meetings-followup', 'meetings-intake'] as const;
+const AI_PARSE_BROJS_APPS = [
+  'meetings-followup',
+  'meetings-protocol',
+  'meetings-intake',
+  'les',
+  'Les',
+] as const;
+
 function readBrojsFeature(
   virtualModule: BrojsVirtualModule | undefined,
-  followupMap: Record<string, unknown> | undefined,
-  intakeMap: Record<string, unknown> | undefined,
+  featureMaps: Map<string, Record<string, unknown> | undefined>,
+  apps: readonly string[],
   key: string,
+  stopOnEmptyMap: boolean,
 ): unknown {
-  const followupValue =
-    safeCall(() => virtualModule?.getFeatureValue?.('meetings-followup', key))
-    ?? followupMap?.[key];
-  if (followupValue !== undefined) return followupValue;
-  if (isRecord(followupMap)) return false;
+  let hasFeatureMap = false;
 
-  const intakeValue =
-    safeCall(() => virtualModule?.getFeatureValue?.('meetings-intake', key))
-    ?? intakeMap?.[key];
-  if (intakeValue !== undefined) return intakeValue;
-  if (isRecord(intakeMap)) return false;
+  for (const app of apps) {
+    if (!featureMaps.has(app)) {
+      const rawMap = safeCall(() => virtualModule?.getFeatures?.(app));
+      featureMaps.set(app, isRecord(rawMap) ? rawMap : undefined);
+    }
+    const featureMap = featureMaps.get(app);
 
-  return undefined;
+    const value =
+      safeCall(() => virtualModule?.getFeatureValue?.(app, key))
+      ?? featureMap?.[key];
+    if (value !== undefined && value !== null) return value;
+
+    if (featureMap) {
+      // BroJS omits unchecked flags from an app's feature map: monetization belongs
+      // to meetings-followup, whereas aiParse may live on sibling apps (meetings-protocol/les).
+      if (stopOnEmptyMap) return false;
+      hasFeatureMap = true;
+    }
+  }
+
+  return hasFeatureMap ? false : undefined;
 }
 
 export function resolveBrojsRuntimeFromModule(
@@ -200,10 +220,21 @@ export function resolveBrojsRuntimeFromModule(
     safeCall(() => virtualModule?.getConfigValue?.('meetings-followup.api'))
     ?? safeCall(() => virtualModule?.getConfigValue?.('meetings-intake.api'));
 
-  const followupMap = safeCall(() => virtualModule?.getFeatures?.('meetings-followup'));
-  const intakeMap = safeCall(() => virtualModule?.getFeatures?.('meetings-intake'));
-  const rawMonetization = readBrojsFeature(virtualModule, followupMap, intakeMap, 'monetization');
-  const rawAiParse = readBrojsFeature(virtualModule, followupMap, intakeMap, 'aiParse');
+  const featureMaps = new Map<string, Record<string, unknown> | undefined>();
+  const rawMonetization = readBrojsFeature(
+    virtualModule,
+    featureMaps,
+    MONETIZATION_BROJS_APPS,
+    'monetization',
+    true,
+  );
+  const rawAiParse = readBrojsFeature(
+    virtualModule,
+    featureMaps,
+    AI_PARSE_BROJS_APPS,
+    'aiParse',
+    false,
+  );
 
   const rawProtocolHref = safeCall(() =>
     virtualModule?.getNavigationValue?.('meetings-protocol.main'),

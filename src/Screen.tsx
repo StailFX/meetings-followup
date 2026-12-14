@@ -759,6 +759,8 @@ function FollowupView({
     if (prevScopeKey.current === scopeKey) return;
     prevScopeKey.current = scopeKey;
     digestSeq.current += 1;
+    window.clearTimeout(copyTimer.current);
+    copyTimer.current = undefined;
     setDigestEntry(null);
     setDigestLoading(false);
     setDigestError('');
@@ -770,6 +772,7 @@ function FollowupView({
     return () => {
       digestSeq.current += 1;
       window.clearTimeout(copyTimer.current);
+      copyTimer.current = undefined;
     };
   }, []);
 
@@ -844,6 +847,8 @@ function FollowupView({
       window.clearTimeout(copyTimer.current);
       copyTimer.current = window.setTimeout(() => setCopyStatus(''), 2500);
     } catch {
+      window.clearTimeout(copyTimer.current);
+      copyTimer.current = undefined;
       setManualCopy(true);
       setCopyStatus('Не удалось скопировать автоматически — выделите текст ниже.');
     }
@@ -1062,7 +1067,7 @@ function FollowupView({
                           <DigestGroupTitle>{group.title}</DigestGroupTitle>
                           <DigestBulletList>
                             {group.items.map((bullet, index) => (
-                              <DigestBulletItem key={`${group.key}-${bullet.ref?.id ?? index}`}>
+                              <DigestBulletItem key={`${group.key}-${bullet.ref?.id ?? 'item'}-${index}`}>
                                 <DigestBulletText>{bullet.text}</DigestBulletText>
                                 <DigestBulletLink
                                   bullet={bullet}

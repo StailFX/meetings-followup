@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Screen from '../src/Screen';
 import { calendarDate } from '../src/standData';
@@ -546,5 +546,125 @@ describe('Follow-up Digest UI & aiParse toggle', () => {
       name: 'Текст дайджеста для копирования',
     }) as HTMLTextAreaElement;
     expect(textarea.value).toContain('Проверить договор');
+  });
+
+  test('не даёт коллизии React key при повторяющихся ref в группе дайджеста', async () => {
+    const user = userEvent.setup();
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const asOfDate = calendarDate(new Date());
+    globalThis.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/api/session') return { ok: true, status: 200, json: async () => ({ ok: true }) } as Response;
+      if (url === '/api/runs') return { ok: true, status: 200, json: async () => ({ meetings: [{ id: 'm1', title: 'Смета' }] }) } as Response;
+      if (url === '/api/tasks') return { ok: true, status: 200, json: async () => ({ tasks: [] }) } as Response;
+      if (url === '/api/questions') return { ok: true, status: 200, json: async () => ({ questions: [] }) } as Response;
+      if (url === '/api/followup/digest' && init?.method === 'POST') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            scopeTitle: 'Все встречи команды',
+            asOfDate,
+            headline: 'Повторяющиеся ссылки в группе.',
+            risks: [
+              { text: 'Риск 1 по задаче', ref: { kind: 'task', id: 't-dup', meetingId: 'm1' } },
+              { text: 'Риск 2 по той же задаче', ref: { kind: 'task', id: 't-dup', meetingId: 'm1' } },
+              { text: 'Замечание без ссылки 1' },
+              { text: 'Замечание без ссылки 2' },
+            ],
+            nextSteps: [],
+            highlights: [],
+            shareText: 'Сводка',
+            mode: 'live',
+          }),
+        } as Response;
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    try {
+      render(<Screen mode="stand" />);
+      await screen.findByText('Дайджест для отправки');
+      const digestRegion = screen.getByRole('region', { name: 'Дайджест для отправки' });
+      await user.click(within(digestRegion).getByRole('button', { name: 'Собрать дайджест' }));
+      expect(await within(digestRegion).findByText('Риск 1 по задаче')).toBeVisible();
+      expect(within(digestRegion).getByText('Риск 2 по той же задаче')).toBeVisible();
+      expect(within(digestRegion).getByText('Замечание без ссылки 1')).toBeVisible();
+      expect(within(digestRegion).getByText('Замечание без ссылки 2')).toBeVisible();
+
+      const keyWarnings = consoleError.mock.calls.filter((args) =>
+        args.some((arg) => String(arg).includes('same key')),
+      );
+      expect(keyWarnings).toEqual([]);
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  test('сбрасывает таймер copyStatus при ошибке копирования и смене области сводки', async () => {
+    jest.useFakeTimers();
+    const user = userEvent.setup({ advanceTimers: (ms) => jest.advanceTimersByTime(ms) });
+    const writeText = jest
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('Denied'))
+      .mockResolvedValueOnce(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+    const setTimeoutSpy = jest.spyOn(window, 'setTimeout');
+    const clearTimeoutSpy = jest.spyOn(window, 'clearTimeout');
+
+    try {
+      render(<Screen />);
+      const digestRegion = screen.getByRole('region', { name: 'Дайджест для отправки' });
+      fireEvent.click(within(digestRegion).getByRole('button', { name: 'Собрать дайджест' }));
+
+      await act(async () => {
+        fireEvent.click(within(digestRegion).getByRole('button', { name: 'Скопировать для чата' }));
+      });
+      expect(within(digestRegion).getByText('Дайджест скопирован.')).toBeVisible();
+
+      // Повторное копирование завершается ошибкой через 1с — старый таймер не должен стереть предупреждение.
+      await act(async () => {
+        jest.advanceTimersByTime(1000);
+      });
+      await act(async () => {
+        fireEvent.click(within(digestRegion).getByRole('button', { name: 'Скопировать для чата' }));
+      });
+      expect(
+        within(digestRegion).getByText(
+          'Не удалось скопировать автоматически — выделите текст ниже.',
+        ),
+      ).toBeVisible();
+      await act(async () => {
+        jest.advanceTimersByTime(2000);
+      });
+      expect(
+        within(digestRegion).getByText(
+          'Не удалось скопировать автоматически — выделите текст ниже.',
+        ),
+      ).toBeVisible();
+
+      // Смена области сразу отменяет активный таймер copyStatus.
+      setTimeoutSpy.mockClear();
+      await act(async () => {
+        fireEvent.click(within(digestRegion).getByRole('button', { name: 'Скопировать для чата' }));
+      });
+      expect(within(digestRegion).getByText('Дайджест скопирован.')).toBeVisible();
+      const copyTimeoutIndex = setTimeoutSpy.mock.calls.findIndex(([, delay]) => delay === 2500);
+      expect(copyTimeoutIndex).toBeGreaterThanOrEqual(0);
+      const copyTimerId = setTimeoutSpy.mock.results[copyTimeoutIndex]?.value;
+
+      clearTimeoutSpy.mockClear();
+      await user.click(screen.getByRole('combobox', { name: 'Область сводки' }));
+      await user.click(screen.getByRole('option', { name: 'Договор' }));
+      expect(clearTimeoutSpy).toHaveBeenCalledWith(copyTimerId);
+    } finally {
+      setTimeoutSpy.mockRestore();
+      clearTimeoutSpy.mockRestore();
+      jest.useRealTimers();
+    }
   });
 });
