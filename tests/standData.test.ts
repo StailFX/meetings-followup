@@ -3,6 +3,7 @@ import {
   SESSION_STORAGE_KEY,
   calendarDate,
   createStandClient,
+  requestFollowupDigest,
   resolveApiBaseUrl,
   sourceHref,
 } from '../src/standData';
@@ -171,4 +172,75 @@ test.each(['/runs', '/tasks', '/questions'])('401 на %s передаётся �
   await expect(client.load()).rejects.toThrow('Сессия истекла');
   expect(onUnauthorized).toHaveBeenCalledTimes(1);
   expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/session'))).toBe(false);
+});
+
+test('requestFollowupDigest отправляет POST /followup/digest с сессией и credentials и обрабатывает 401', async () => {
+  const digestResponse = {
+    scopeTitle: 'Все встречи команды',
+    asOfDate: '2026-12-14',
+    headline: 'На 14.12.2026: просрочено 1.',
+    highlights: [{ text: 'Вопрос: Утверждён ли бюджет?', ref: { kind: 'question', id: 'q1', meetingId: 'm1' } }],
+    risks: [{ text: 'Просрочено: Смета', ref: { kind: 'task', id: 't1', meetingId: 'm1' } }],
+    nextSteps: [{ text: 'Ближайший срок: Релиз', ref: null }],
+    shareText: 'Сводка: Все встречи команды (14.12.2026)\nНа 14.12.2026: просрочено 1.',
+    mode: 'live',
+  };
+  const fetcher = jest.fn().mockImplementation((url: string) => {
+    if (url.endsWith('/session')) return Promise.resolve(response({ ok: true, sessionToken: 'tok-digest' }));
+    return Promise.resolve(response(digestResponse));
+  });
+
+  const digest = await requestFollowupDigest({
+    fetcher,
+    apiBaseUrl: DEFAULT_BROJS_API_BASE,
+    meetingId: null,
+    asOfDate: '2026-12-14',
+    mode: 'live',
+  });
+
+  expect(digest).toEqual(digestResponse);
+  const postCall = fetcher.mock.calls.find(([url]) => String(url).endsWith('/followup/digest'));
+  expect(postCall?.[0]).toBe(`${DEFAULT_BROJS_API_BASE}/followup/digest`);
+  expect(postCall?.[1]).toMatchObject({
+    method: 'POST',
+    credentials: 'include',
+    cache: 'no-store',
+    headers: {
+      'X-Replica-Session': 'tok-digest',
+      'Content-Type': 'application/json',
+    },
+  });
+  expect(JSON.parse(String(postCall?.[1]?.body))).toEqual({
+    meetingId: null,
+    asOfDate: '2026-12-14',
+    mode: 'live',
+  });
+
+  const onUnauthorized = jest.fn();
+  const unauthorizedFetcher = jest.fn().mockResolvedValue(response({}, 401));
+  await expect(
+    requestFollowupDigest({
+      fetcher: unauthorizedFetcher,
+      hostSession: true,
+      onUnauthorized,
+      meetingId: 'm1',
+      asOfDate: '2026-12-14',
+      mode: 'manual',
+    }),
+  ).rejects.toThrow('Сессия истекла');
+  expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  expect(unauthorizedFetcher.mock.calls.map(([url]) => url)).toEqual(['/api/followup/digest']);
+});
+
+test('requestFollowupDigest отклоняет некорректный формат ответа', async () => {
+  const fetcher = jest.fn().mockResolvedValue(response({ headline: 'Без списков' }));
+  await expect(
+    requestFollowupDigest({
+      fetcher,
+      hostSession: true,
+      meetingId: null,
+      asOfDate: '2026-12-14',
+      mode: 'live',
+    }),
+  ).rejects.toThrow('Некорректный ответ /api/followup/digest');
 });

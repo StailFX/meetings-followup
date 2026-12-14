@@ -19,6 +19,7 @@ export type BrojsLocationLike = {
 export type BrojsRuntimeConfig = {
   apiBaseUrl: string;
   monetizationEnabled: boolean;
+  aiParseEnabled: boolean;
   protocolHref: string;
   boardHref: string;
 };
@@ -146,6 +147,7 @@ function unwrapVirtualModule(mod: unknown): BrojsVirtualModule | undefined {
   if (
     typeof mod.getConfigValue === 'function'
     || typeof mod.getFeatureValue === 'function'
+    || typeof mod.getFeatures === 'function'
     || typeof mod.getNavigationValue === 'function'
   ) {
     return mod as BrojsVirtualModule;
@@ -164,6 +166,27 @@ function safeCall<T>(fn: () => T): T | undefined {
   }
 }
 
+function readBrojsFeature(
+  virtualModule: BrojsVirtualModule | undefined,
+  followupMap: Record<string, unknown> | undefined,
+  intakeMap: Record<string, unknown> | undefined,
+  key: string,
+): unknown {
+  const followupValue =
+    safeCall(() => virtualModule?.getFeatureValue?.('meetings-followup', key))
+    ?? followupMap?.[key];
+  if (followupValue !== undefined) return followupValue;
+  if (isRecord(followupMap)) return false;
+
+  const intakeValue =
+    safeCall(() => virtualModule?.getFeatureValue?.('meetings-intake', key))
+    ?? intakeMap?.[key];
+  if (intakeValue !== undefined) return intakeValue;
+  if (isRecord(intakeMap)) return false;
+
+  return undefined;
+}
+
 export function resolveBrojsRuntimeFromModule(
   virtualModule: BrojsVirtualModule | undefined,
   currentLocation?: BrojsLocationLike | null,
@@ -179,22 +202,8 @@ export function resolveBrojsRuntimeFromModule(
 
   const followupMap = safeCall(() => virtualModule?.getFeatures?.('meetings-followup'));
   const intakeMap = safeCall(() => virtualModule?.getFeatures?.('meetings-intake'));
-  const followupMonetization =
-    safeCall(() => virtualModule?.getFeatureValue?.('meetings-followup', 'monetization'))
-    ?? followupMap?.monetization;
-  const intakeMonetization =
-    safeCall(() => virtualModule?.getFeatureValue?.('meetings-intake', 'monetization'))
-    ?? intakeMap?.monetization;
-  const rawMonetization =
-    followupMonetization !== undefined
-      ? followupMonetization
-      : isRecord(followupMap)
-        ? false
-        : intakeMonetization !== undefined
-          ? intakeMonetization
-          : isRecord(intakeMap)
-            ? false
-            : undefined;
+  const rawMonetization = readBrojsFeature(virtualModule, followupMap, intakeMap, 'monetization');
+  const rawAiParse = readBrojsFeature(virtualModule, followupMap, intakeMap, 'aiParse');
 
   const rawProtocolHref = safeCall(() =>
     virtualModule?.getNavigationValue?.('meetings-protocol.main'),
@@ -209,6 +218,7 @@ export function resolveBrojsRuntimeFromModule(
   return {
     apiBaseUrl: resolveSafeApiBaseUrl(rawApi, loc),
     monetizationEnabled: resolveBooleanFeature('monetization', rawMonetization, search, true),
+    aiParseEnabled: resolveBooleanFeature('aiParse', rawAiParse, search, true),
     protocolHref: resolveSafeNavigationHref(rawProtocolHref, fallbackProtocolHref),
     boardHref: resolveSafeNavigationHref(rawBoardHref, fallbackBoardHref),
   };

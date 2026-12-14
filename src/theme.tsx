@@ -38,6 +38,15 @@ export function createFollowupEmotionCache(): EmotionCache {
   return createCache({ key: 'rf' });
 }
 
+let defaultFollowupCache: EmotionCache | undefined;
+
+function getDefaultFollowupCache(): EmotionCache {
+  if (!defaultFollowupCache) {
+    defaultFollowupCache = createFollowupEmotionCache();
+  }
+  return defaultFollowupCache;
+}
+
 const FollowupProviderContext = createContext(false);
 
 export function FollowupEmotionProvider({
@@ -49,7 +58,7 @@ export function FollowupEmotionProvider({
 }) {
   const hasParentProvider = useContext(FollowupProviderContext);
   const resolvedCache = useMemo(
-    () => (hasParentProvider && !cache ? null : (cache ?? createFollowupEmotionCache())),
+    () => (hasParentProvider && !cache ? null : (cache ?? getDefaultFollowupCache())),
     [cache, hasParentProvider],
   );
 

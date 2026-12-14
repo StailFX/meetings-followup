@@ -7,6 +7,7 @@ const search = window.location.search;
 const params = new URLSearchParams(search);
 const mode = params.get('mode') === 'stand' ? 'stand' : 'demo';
 const monetizationEnabled = resolveBooleanFeature('monetization', undefined, search, true);
+const aiParseEnabled = resolveBooleanFeature('aiParse', undefined, search, true);
 const apiBaseUrl = resolveSafeApiBaseUrl(undefined, window.location);
 
 createRoot(document.getElementById('app')!).render(
@@ -14,11 +15,12 @@ createRoot(document.getElementById('app')!).render(
     <Screen
       mode={mode}
       monetizationEnabled={monetizationEnabled}
+      aiParseEnabled={aiParseEnabled}
       context={{
         basePath: '/',
         mode,
         apiBaseUrl,
-        flags: { monetization: monetizationEnabled },
+        flags: { monetization: monetizationEnabled, aiParse: aiParseEnabled },
       }}
     />
   </FollowupEmotionProvider>,

@@ -101,6 +101,7 @@ describe('loadBrojsRuntime', () => {
     expect(runtime).toEqual({
       apiBaseUrl: 'https://replica.readmepls.ru/api',
       monetizationEnabled: false,
+      aiParseEnabled: true,
       protocolHref: '/meetings-protocol',
       boardHref: '/meetings-board',
     });
@@ -114,6 +115,7 @@ describe('loadBrojsRuntime', () => {
     expect(failing).toEqual({
       apiBaseUrl: DEFAULT_BROJS_API_BASE,
       monetizationEnabled: true,
+      aiParseEnabled: true,
       protocolHref: '/meetings-intake',
       boardHref: '/meetings-intake#/board',
     });
@@ -129,12 +131,13 @@ describe('loadBrojsRuntime', () => {
     expect(unsafeNav).toEqual({
       apiBaseUrl: '/api',
       monetizationEnabled: false,
+      aiParseEnabled: true,
       protocolHref: '/',
       boardHref: '/board',
     });
   });
 
-  test('считает отсутствующий ключ monetization в getFeatures(meetings-followup) выключенной галочкой BroJS', async () => {
+  test('считает отсутствующий ключ monetization и aiParse в getFeatures(meetings-followup) выключенными в BroJS', async () => {
     const runtime = await loadBrojsRuntime({
       importer: jest.fn().mockResolvedValue({
         getFeatures: (app: string) => (app === 'meetings-followup' ? {} : undefined),
@@ -143,5 +146,34 @@ describe('loadBrojsRuntime', () => {
       location: { hostname: 'ift-1.brojs.ru', search: '' },
     });
     expect(runtime.monetizationEnabled).toBe(false);
+    expect(runtime.aiParseEnabled).toBe(false);
+  });
+
+  test('разрешает aiParse через getFeatures, meetings-intake fallback и ?ff_aiParse', async () => {
+    const enabledFromFollowup = await loadBrojsRuntime({
+      importer: jest.fn().mockResolvedValue({
+        getFeatures: (app: string) =>
+          app === 'meetings-followup' ? { aiParse: { on: true } } : undefined,
+      }),
+      location: { hostname: 'ift-1.brojs.ru', search: '' },
+    });
+    expect(enabledFromFollowup.aiParseEnabled).toBe(true);
+
+    const disabledByQuery = await loadBrojsRuntime({
+      importer: jest.fn().mockResolvedValue({
+        getFeatures: (app: string) =>
+          app === 'meetings-followup' ? { aiParse: true } : undefined,
+      }),
+      location: { hostname: 'ift-1.brojs.ru', search: '?ff_aiParse=0' },
+    });
+    expect(disabledByQuery.aiParseEnabled).toBe(false);
+
+    const enabledByQuery = await loadBrojsRuntime({
+      importer: jest.fn().mockResolvedValue({
+        getFeatures: (app: string) => (app === 'meetings-followup' ? {} : undefined),
+      }),
+      location: { hostname: 'ift-1.brojs.ru', search: '?ff_aiParse=1' },
+    });
+    expect(enabledByQuery.aiParseEnabled).toBe(true);
   });
 });

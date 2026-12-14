@@ -27,12 +27,18 @@ function StandaloneFollowup({ runtime }: StandaloneFollowupProps = {}) {
       <Screen
         mode="stand"
         monetizationEnabled={effective?.monetizationEnabled ?? true}
+        aiParseEnabled={effective?.aiParseEnabled ?? true}
         context={{
           mode: 'stand',
           apiBaseUrl: effective?.apiBaseUrl,
           protocolHref: effective?.protocolHref,
           boardHref: effective?.boardHref,
-          flags: effective ? { monetization: effective.monetizationEnabled } : undefined,
+          flags: effective
+            ? {
+                monetization: effective.monetizationEnabled,
+                aiParse: effective.aiParseEnabled,
+              }
+            : undefined,
         }}
       />
     </FollowupEmotionProvider>
@@ -74,6 +80,12 @@ export function mount(arg1: unknown, arg2?: unknown): { unmount: () => void } | 
       loc?.search ?? '',
       true,
     );
+    const aiParseEnabled = resolveBooleanFeature(
+      'aiParse',
+      context?.flags?.aiParse,
+      loc?.search ?? '',
+      true,
+    );
     const resolvedContext: FollowupContext | undefined = context
       ? {
           ...context,
@@ -81,6 +93,7 @@ export function mount(arg1: unknown, arg2?: unknown): { unmount: () => void } | 
           flags: {
             ...context.flags,
             monetization: monetizationEnabled,
+            aiParse: aiParseEnabled,
           },
         }
       : undefined;
@@ -93,6 +106,7 @@ export function mount(arg1: unknown, arg2?: unknown): { unmount: () => void } | 
           mode={effectiveMode}
           context={resolvedContext}
           monetizationEnabled={monetizationEnabled}
+          aiParseEnabled={aiParseEnabled}
         />
       </FollowupEmotionProvider>,
     );

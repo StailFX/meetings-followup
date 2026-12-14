@@ -1,4 +1,4 @@
-import { ActionPill, Button, ButtonBase, Disclosure, ProgressBar, Select, Skeleton } from '@replica/ui';
+import { ActionPill, Button, ButtonBase, Disclosure, ProgressBar, Select, Skeleton, TextArea } from '@replica/ui';
 import { Global } from '@emotion/react';
 import {
   useCallback,
@@ -10,15 +10,19 @@ import {
   type ReactNode,
 } from 'react';
 import { Provider, useStore } from 'react-redux';
+import { resolveBooleanFeature } from './brojsRuntime';
 import { DeadlineCalendar } from './DeadlineCalendar';
 import demoData from '../fixtures/team_board_sample.json';
 import { selectMeetingItems, type DemoPlan } from './demoPlan';
 import {
   appHref,
+  buildLocalDigest,
   getFollowup,
   sourcePath,
   taskPath,
   todayIsoDate,
+  type DigestBullet,
+  type FollowupDigest,
   type MeetingSummary,
   type Question,
   type QuestionStatus,
@@ -35,6 +39,22 @@ import {
   ContentWrap,
   ControlHint,
   ControlPanel,
+  DigestActions,
+  DigestBody,
+  DigestBulletItem,
+  DigestBulletList,
+  DigestBulletText,
+  DigestCard,
+  DigestError,
+  DigestFoot,
+  DigestGroup,
+  DigestGroups,
+  DigestGroupTitle,
+  DigestHead,
+  DigestHeadline,
+  DigestHint,
+  DigestStatus,
+  DigestTitleGroup,
   PlanChooser,
   ScopeField,
   EmptyText,
@@ -90,9 +110,11 @@ import {
 import {
   createStandClient,
   isBrojsHost,
+  requestFollowupDigest,
   resolveSourceRef,
   sourceHref,
   type FollowupData,
+  type RequestFollowupDigestParams,
   type SetQuestionStatusCommand,
   type SourceLinkRecord,
 } from './standData';
@@ -141,6 +163,7 @@ export type FollowupContext = {
   boardHref?: string;
   flags?: {
     monetization?: boolean;
+    aiParse?: boolean;
   };
 };
 
@@ -360,6 +383,69 @@ function TaskBoardLink({
   );
 }
 
+function scrollToScreenSection(origin: Element, sectionId: string) {
+  const section = origin.closest('.rf-screen')?.querySelector<HTMLElement>(`#${sectionId}`);
+  if (!section) return false;
+  section.focus({ preventScroll: true });
+  section.scrollIntoView?.({
+    block: 'start',
+    behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      ? 'instant'
+      : 'smooth',
+  });
+  return true;
+}
+
+const DIGEST_MODE_META: Record<
+  FollowupDigest['mode'],
+  { label: string; tone: 'done' | 'neutral' | 'wait' }
+> = {
+  live: { label: 'Автосводка', tone: 'done' },
+  manual: { label: 'По данным команды', tone: 'neutral' },
+  fallback: { label: 'Резервный режим', tone: 'wait' },
+};
+
+function DigestBulletLink({
+  bullet,
+  questionsById,
+  context,
+  isStand,
+}: {
+  bullet: DigestBullet;
+  questionsById: ReadonlyMap<string, Question>;
+  context?: FollowupContext;
+  isStand?: boolean;
+}) {
+  const ref = bullet.ref;
+  if (!ref) return null;
+  if (ref.kind === 'task') {
+    return (
+      <TaskBoardLink taskId={ref.id} context={context} isStand={isStand}>
+        К задаче
+      </TaskBoardLink>
+    );
+  }
+  const matchedQuestion = questionsById.get(ref.id);
+  const hasSource =
+    matchedQuestion !== undefined
+    && sourceHref(matchedQuestion, { basePath: context?.basePath }) !== null;
+  if (matchedQuestion && hasSource) {
+    return <SourceLink record={matchedQuestion} context={context} />;
+  }
+  return (
+    <ActionPill
+      href="#rf-questions"
+      onClick={(event) => {
+        if (scrollToScreenSection(event.currentTarget, 'rf-questions')) {
+          event.preventDefault();
+        }
+      }}
+    >
+      К вопросам
+    </ActionPill>
+  );
+}
+
 function UnconfirmedGroup({
   items,
   pendingCount,
@@ -475,20 +561,24 @@ type FollowupViewProps = {
   context?: FollowupContext;
   standData?: FollowupData;
   isStand?: boolean;
+  aiParseEnabled?: boolean;
   explicitUsedRunsCount?: number;
   onRefresh?: () => void;
   onStandQuestionStatus?: (command: SetQuestionStatusCommand) => Promise<Question>;
   onStandQuestionUpdated?: (question: Question) => void;
+  onStandDigest?: (params: RequestFollowupDigestParams) => Promise<FollowupDigest>;
 };
 
 function FollowupView({
   context,
   standData,
   isStand = false,
+  aiParseEnabled = true,
   explicitUsedRunsCount,
   onRefresh,
   onStandQuestionStatus,
   onStandQuestionUpdated,
+  onStandDigest,
 }: FollowupViewProps) {
   const dispatch = useFollowupDispatch();
   const services = context?.services;
@@ -630,12 +720,143 @@ function FollowupView({
 
   const scopedTasks = selectMeetingItems(tasks, meetingId);
   const scopedQuestions = selectMeetingItems(questions, meetingId);
-  const { overdue, upcoming, openQuestions, unconfirmed, pending, rejected } = getFollowup(
-    scopedTasks,
-    scopedQuestions,
-    asOfDate,
-  );
+  const followupSummary = getFollowup(scopedTasks, scopedQuestions, asOfDate);
+  const { overdue, upcoming, openQuestions, unconfirmed, pending, rejected } = followupSummary;
   const closedQuestions = scopedQuestions.filter((question) => question.status === 'closed');
+
+  const isOfflineLocal = !live || sandbox;
+  const hostSession = Boolean(context?.auth) || Boolean(context?.onUnauthorized);
+  const embeddedDigestClient = useMemo(
+    () =>
+      services && !sandbox
+        ? createStandClient({
+            apiBaseUrl: context?.apiBaseUrl,
+            hostSession,
+            onUnauthorized: context?.onUnauthorized,
+          })
+        : null,
+    [services, sandbox, context?.apiBaseUrl, hostSession, context?.onUnauthorized],
+  );
+
+  const scopeTitle =
+    meetingId === null
+      ? 'Все встречи команды'
+      : meetingId === '__empty__'
+        ? 'Нет встреч'
+        : meetingTitles.get(meetingId) || meetingId;
+  const scopeKey = `${effectiveSelection}|${asOfDate}|${live ? 'live' : 'local'}|${sandbox ? '1' : '0'}`;
+
+  const [digestEntry, setDigestEntry] = useState<{ scopeKey: string; digest: FollowupDigest } | null>(null);
+  const [digestLoading, setDigestLoading] = useState(false);
+  const [digestError, setDigestError] = useState('');
+  const [copyStatus, setCopyStatus] = useState('');
+  const [manualCopy, setManualCopy] = useState(false);
+  const digestSeq = useRef(0);
+  const copyTimer = useRef<number | undefined>(undefined);
+  const prevScopeKey = useRef(scopeKey);
+
+  useEffect(() => {
+    if (prevScopeKey.current === scopeKey) return;
+    prevScopeKey.current = scopeKey;
+    digestSeq.current += 1;
+    setDigestEntry(null);
+    setDigestLoading(false);
+    setDigestError('');
+    setCopyStatus('');
+    setManualCopy(false);
+  }, [scopeKey]);
+
+  useEffect(() => {
+    return () => {
+      digestSeq.current += 1;
+      window.clearTimeout(copyTimer.current);
+    };
+  }, []);
+
+  const visibleDigest = digestEntry?.scopeKey === scopeKey ? digestEntry.digest : null;
+  const questionsById = useMemo(
+    () => new Map(questions.map((question) => [question.id, question])),
+    [questions],
+  );
+
+  async function handleGenerateDigest() {
+    const seq = ++digestSeq.current;
+    const requestScopeKey = scopeKey;
+    setDigestError('');
+    setCopyStatus('');
+    setManualCopy(false);
+
+    if (isOfflineLocal || effectiveSelection === '') {
+      const localDigest = buildLocalDigest(followupSummary, scopeTitle, asOfDate);
+      setDigestEntry({ scopeKey: requestScopeKey, digest: localDigest });
+      return;
+    }
+
+    const digestRunner =
+      onStandDigest
+      ?? (services && !sandbox
+        ? hostSession
+          ? (params: RequestFollowupDigestParams) =>
+              requestFollowupDigest({
+                apiBaseUrl: context?.apiBaseUrl,
+                hostSession: true,
+                onUnauthorized: context?.onUnauthorized,
+                ...params,
+              })
+          : (params: RequestFollowupDigestParams) => embeddedDigestClient!.generateDigest(params)
+        : null);
+    if (!digestRunner) {
+      const localDigest = buildLocalDigest(followupSummary, scopeTitle, asOfDate);
+      setDigestEntry({ scopeKey: requestScopeKey, digest: localDigest });
+      return;
+    }
+
+    setDigestLoading(true);
+    try {
+      const result = await digestRunner({
+        meetingId: effectiveSelection === 'all' ? null : effectiveSelection,
+        asOfDate,
+        mode: aiParseEnabled ? 'live' : 'manual',
+      });
+      if (digestSeq.current !== seq) return;
+      setDigestEntry({ scopeKey: requestScopeKey, digest: result });
+    } catch (error) {
+      if (digestSeq.current !== seq) return;
+      setDigestError(
+        error instanceof Error ? error.message : 'Не удалось собрать дайджест.',
+      );
+    } finally {
+      if (digestSeq.current === seq) {
+        setDigestLoading(false);
+      }
+    }
+  }
+
+  async function handleCopyDigest() {
+    if (!visibleDigest) return;
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('Clipboard unavailable');
+      }
+      await navigator.clipboard.writeText(visibleDigest.shareText);
+      setManualCopy(false);
+      setCopyStatus('Дайджест скопирован.');
+      window.clearTimeout(copyTimer.current);
+      copyTimer.current = window.setTimeout(() => setCopyStatus(''), 2500);
+    } catch {
+      setManualCopy(true);
+      setCopyStatus('Не удалось скопировать автоматически — выделите текст ниже.');
+    }
+  }
+
+  const digestModeMeta = visibleDigest ? DIGEST_MODE_META[visibleDigest.mode] : null;
+  const digestGroups = visibleDigest
+    ? ([
+        { key: 'risks', title: 'Риски', items: visibleDigest.risks },
+        { key: 'nextSteps', title: 'Ближайшие шаги', items: visibleDigest.nextSteps },
+        { key: 'highlights', title: 'Открытые вопросы', items: visibleDigest.highlights },
+      ] as const).filter((group) => group.items.length > 0)
+    : [];
 
   const canToggleQuestion = (question: Question) => {
     if (!canEditQuestions) return false;
@@ -794,6 +1015,89 @@ function FollowupView({
           <FollowupSkeleton />
         ) : (
           <>
+            <DigestCard id="rf-digest" aria-labelledby="rf-digest-title">
+              <DigestHead>
+                <DigestTitleGroup>
+                  <SectionTitle id="rf-digest-title">Дайджест для отправки</SectionTitle>
+                  {digestModeMeta && (
+                    <Badge $tone={digestModeMeta.tone}>{digestModeMeta.label}</Badge>
+                  )}
+                </DigestTitleGroup>
+                <DigestActions>
+                  <Button
+                    type="button"
+                    className="rf-button"
+                    variant="secondary"
+                    loading={digestLoading}
+                    loadingLabel="Собираем дайджест…"
+                    disabled={digestLoading}
+                    onClick={() => void handleGenerateDigest()}
+                  >
+                    {visibleDigest ? 'Обновить дайджест' : 'Собрать дайджест'}
+                  </Button>
+                </DigestActions>
+              </DigestHead>
+              {!aiParseEnabled ? (
+                <DigestHint>
+                  Авторазбор отключён — дайджест собирается по данным команды.
+                </DigestHint>
+              ) : !visibleDigest && !digestError ? (
+                <DigestHint>
+                  {isOfflineLocal
+                    ? 'Краткая сводка по задачам и открытым вопросам выбранной области.'
+                    : 'Соберите краткую сводку по задачам и вопросам выбранной области для отправки в чат.'}
+                </DigestHint>
+              ) : null}
+              {digestError && <DigestError role="alert">{digestError}</DigestError>}
+              {visibleDigest && (
+                <DigestBody>
+                  {visibleDigest.mode === 'fallback' && visibleDigest.fallbackReason && (
+                    <DigestHint>{visibleDigest.fallbackReason}</DigestHint>
+                  )}
+                  <DigestHeadline>{visibleDigest.headline}</DigestHeadline>
+                  {digestGroups.length > 0 && (
+                    <DigestGroups>
+                      {digestGroups.map((group) => (
+                        <DigestGroup key={group.key}>
+                          <DigestGroupTitle>{group.title}</DigestGroupTitle>
+                          <DigestBulletList>
+                            {group.items.map((bullet, index) => (
+                              <DigestBulletItem key={`${group.key}-${bullet.ref?.id ?? index}`}>
+                                <DigestBulletText>{bullet.text}</DigestBulletText>
+                                <DigestBulletLink
+                                  bullet={bullet}
+                                  questionsById={questionsById}
+                                  context={context}
+                                  isStand={isStand}
+                                />
+                              </DigestBulletItem>
+                            ))}
+                          </DigestBulletList>
+                        </DigestGroup>
+                      ))}
+                    </DigestGroups>
+                  )}
+                  <DigestFoot>
+                    <Button
+                      type="button"
+                      className="rf-button"
+                      variant="secondary"
+                      onClick={() => void handleCopyDigest()}
+                    >
+                      Скопировать для чата
+                    </Button>
+                    {copyStatus && <DigestStatus role="status">{copyStatus}</DigestStatus>}
+                  </DigestFoot>
+                  {manualCopy && (
+                    <TextArea
+                      label="Текст дайджеста для копирования"
+                      readOnly
+                      value={visibleDigest.shareText}
+                    />
+                  )}
+                </DigestBody>
+              )}
+            </DigestCard>
             <KpiGrid aria-label="Показатели сводки">
               {([
                 { id: 'overdue', label: 'Просрочено', count: overdue.length,
@@ -810,12 +1114,7 @@ function FollowupView({
                     type="button"
                     aria-controls={`rf-${id}`}
                     onClick={(event) => {
-                      const section = event.currentTarget.closest('.rf-screen')?.querySelector<HTMLElement>(`#rf-${id}`);
-                      section?.focus({ preventScroll: true });
-                      section?.scrollIntoView?.({
-                        block: 'start',
-                        behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
-                      });
+                      scrollToScreenSection(event.currentTarget, `rf-${id}`);
                     }}
                   >
                     <span>
@@ -1007,14 +1306,16 @@ function FollowupView({
 
 function StandScreen({
   context,
+  aiParseEnabled = true,
   explicitUsedRunsCount,
 }: {
   context?: FollowupContext;
+  aiParseEnabled?: boolean;
   explicitUsedRunsCount?: number;
 }) {
   const dispatch = useFollowupDispatch();
   const { getState } = useStore<RootState>();
-  const hostSession = Boolean(context?.auth);
+  const hostSession = Boolean(context?.auth) || Boolean(context?.onUnauthorized);
   const client = useMemo(
     () => createStandClient({
       includeRuns: true,
@@ -1078,10 +1379,12 @@ function StandScreen({
         context={context}
         standData={state.data}
         isStand
+        aiParseEnabled={aiParseEnabled}
         explicitUsedRunsCount={explicitUsedRunsCount}
         onRefresh={refresh}
         onStandQuestionStatus={(command) => client.setQuestionStatus(command)}
         onStandQuestionUpdated={onStandQuestionUpdated}
+        onStandDigest={(params) => client.generateDigest(params)}
       />
     );
   }
@@ -1129,15 +1432,26 @@ export default function Screen({
   mode,
   context,
   monetizationEnabled,
+  aiParseEnabled,
   usedRunsCount,
 }: {
   mode?: 'demo' | 'stand';
   context?: FollowupContext;
   monetizationEnabled?: boolean;
+  aiParseEnabled?: boolean;
   usedRunsCount?: number;
 } = {}) {
   const effectiveMonetization =
     monetizationEnabled ?? context?.flags?.monetization ?? true;
+  const effectiveAiParse =
+    aiParseEnabled !== undefined
+      ? aiParseEnabled
+      : resolveBooleanFeature(
+          'aiParse',
+          context?.flags?.aiParse,
+          typeof window !== 'undefined' ? window.location.search : '',
+          true,
+        );
   const [store] = useState(() =>
     createFollowupStore({
       monetizationEnabled: effectiveMonetization,
@@ -1159,9 +1473,17 @@ export default function Screen({
     <FollowupEmotionProvider>
       <Provider store={store}>
         {effectiveMode === 'stand' ? (
-          <StandScreen context={context} explicitUsedRunsCount={usedRunsCount} />
+          <StandScreen
+            context={context}
+            aiParseEnabled={effectiveAiParse}
+            explicitUsedRunsCount={usedRunsCount}
+          />
         ) : (
-          <FollowupView context={context} explicitUsedRunsCount={usedRunsCount} />
+          <FollowupView
+            context={context}
+            aiParseEnabled={effectiveAiParse}
+            explicitUsedRunsCount={usedRunsCount}
+          />
         )}
       </Provider>
     </FollowupEmotionProvider>

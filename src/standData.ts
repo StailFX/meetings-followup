@@ -1,6 +1,9 @@
 import {
   appHref,
   sourcePath,
+  type DigestBullet,
+  type DigestRef,
+  type FollowupDigest,
   type MeetingSummary,
   type Question,
   type QuestionStatus,
@@ -45,6 +48,15 @@ export type SetQuestionStatusCommand = {
   requestId: string;
   status: QuestionStatus;
 };
+
+export type RequestFollowupDigestParams = {
+  meetingId: string | null;
+  asOfDate: string;
+  mode: 'live' | 'manual';
+  signal?: AbortSignal;
+};
+
+export type RequestFollowupDigestOptions = StandClientOptions & RequestFollowupDigestParams;
 
 function readStoredToken(): string | null {
   try {
@@ -155,6 +167,59 @@ function isQuestionRecord(item: unknown): item is Question {
     && ['runId', 'segmentId', 'meetingTitle'].every((field) => isNullableString(item[field]))
     && (item.revision === undefined || typeof item.revision === 'number')
     && isOptionalSource(item.source);
+}
+
+function isDigestRef(value: unknown): value is DigestRef {
+  return object(value)
+    && (value.kind === 'task' || value.kind === 'question')
+    && typeof value.id === 'string'
+    && typeof value.meetingId === 'string';
+}
+
+function isDigestBullet(value: unknown): value is DigestBullet {
+  return object(value)
+    && typeof value.text === 'string'
+    && (value.ref === undefined || value.ref === null || isDigestRef(value.ref));
+}
+
+function isDigestMode(value: unknown): value is FollowupDigest['mode'] {
+  return value === 'live' || value === 'manual' || value === 'fallback';
+}
+
+function parseFollowupDigest(payload: unknown): FollowupDigest {
+  if (
+    !object(payload)
+    || typeof payload.scopeTitle !== 'string'
+    || typeof payload.asOfDate !== 'string'
+    || typeof payload.headline !== 'string'
+    || typeof payload.shareText !== 'string'
+    || !isDigestMode(payload.mode)
+    || !Array.isArray(payload.highlights)
+    || !Array.isArray(payload.risks)
+    || !Array.isArray(payload.nextSteps)
+    || !payload.highlights.every(isDigestBullet)
+    || !payload.risks.every(isDigestBullet)
+    || !payload.nextSteps.every(isDigestBullet)
+  ) {
+    throw new Error('Некорректный ответ /api/followup/digest.');
+  }
+
+  return {
+    scopeTitle: payload.scopeTitle,
+    asOfDate: payload.asOfDate,
+    headline: payload.headline,
+    highlights: payload.highlights,
+    risks: payload.risks,
+    nextSteps: payload.nextSteps,
+    shareText: payload.shareText,
+    mode: payload.mode,
+    ...(typeof payload.fallbackReason === 'string'
+      ? { fallbackReason: payload.fallbackReason }
+      : {}),
+    ...(object(payload.agentMeta)
+      ? { agentMeta: payload.agentMeta as FollowupDigest['agentMeta'] }
+      : {}),
+  };
 }
 
 function parseList<T>(
@@ -378,5 +443,36 @@ export function createStandClient(
       }
       return payload;
     },
+    async generateDigest(params: RequestFollowupDigestParams): Promise<FollowupDigest> {
+      await ensureSession();
+      if (params.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      const payload = await request('/followup/digest', {
+        signal: params.signal,
+        body: {
+          meetingId: params.meetingId,
+          asOfDate: params.asOfDate,
+          mode: params.mode,
+        },
+      });
+      return parseFollowupDigest(payload);
+    },
   };
+}
+
+/** Запрашивает дайджест у POST /api/followup/digest с общей логикой сессии и 401. */
+export async function requestFollowupDigest(
+  options: RequestFollowupDigestOptions,
+): Promise<FollowupDigest> {
+  const client = createStandClient({
+    fetcher: options.fetcher,
+    apiBaseUrl: options.apiBaseUrl,
+    hostSession: options.hostSession,
+    onUnauthorized: options.onUnauthorized,
+  });
+  return client.generateDigest({
+    meetingId: options.meetingId,
+    asOfDate: options.asOfDate,
+    mode: options.mode,
+    signal: options.signal,
+  });
 }

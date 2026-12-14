@@ -504,6 +504,205 @@ export const ControlHint = styled.p`
   }}
 `;
 
+/* Follow-up Digest Card */
+export const DigestCard = styled.section`
+  ${({ theme }) => {
+    const t = resolveTheme(theme);
+    return css`
+      margin-bottom: var(--rf-panel-gap);
+      padding: 18px var(--rf-panel-inset);
+      border: 1px solid ${t.line};
+      border-radius: 16px;
+      background: ${t.surface};
+      box-shadow: ${t.shadows.md};
+      min-width: 0;
+    `;
+  }}
+`;
+
+export const DigestHead = styled.div`
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+  min-width: 0;
+`;
+
+export const DigestTitleGroup = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  min-width: 0;
+`;
+
+export const DigestActions = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+
+  > button {
+    max-width: 100%;
+    white-space: normal;
+    text-align: center;
+  }
+`;
+
+export const DigestHint = styled.p`
+  ${({ theme }) => {
+    const t = resolveTheme(theme);
+    return css`
+      color: ${t.muted};
+      font-size: 13px;
+      line-height: 1.45;
+      margin-top: 10px;
+      overflow-wrap: anywhere;
+    `;
+  }}
+`;
+
+export const DigestError = styled.p`
+  margin-top: 12px;
+  background: #fdeceb;
+  color: #9c342b;
+  border: 1px solid rgba(201, 74, 61, 0.22);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+`;
+
+export const DigestBody = styled.div`
+  ${({ theme }) => {
+    const t = resolveTheme(theme);
+    return css`
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid ${t.line};
+      display: grid;
+      gap: 14px;
+      min-width: 0;
+    `;
+  }}
+`;
+
+export const DigestHeadline = styled.p`
+  ${({ theme }) => {
+    const t = resolveTheme(theme);
+    return css`
+      font-size: 15px;
+      font-weight: 600;
+      line-height: 1.45;
+      color: ${t.ink};
+      overflow-wrap: anywhere;
+    `;
+  }}
+`;
+
+export const DigestGroups = styled.div`
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+`;
+
+export const DigestGroup = styled.div`
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+`;
+
+export const DigestGroupTitle = styled.h3`
+  ${({ theme }) => {
+    const t = resolveTheme(theme);
+    return css`
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: ${t.muted};
+      overflow-wrap: anywhere;
+    `;
+  }}
+`;
+
+export const DigestBulletList = styled.ul`
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+`;
+
+export const DigestBulletItem = styled.li`
+  ${({ theme }) => {
+    const t = resolveTheme(theme);
+    return css`
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 12px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: ${t.surfaceSoft};
+      border: 1px solid ${t.line};
+      min-width: 0;
+
+      > a {
+        max-width: 100%;
+        white-space: normal;
+        text-align: center;
+      }
+    `;
+  }}
+`;
+
+export const DigestBulletText = styled.span`
+  ${({ theme }) => {
+    const t = resolveTheme(theme);
+    return css`
+      font-size: 13.5px;
+      line-height: 1.45;
+      color: ${t.ink};
+      overflow-wrap: anywhere;
+      flex: 1 1 220px;
+      min-width: 0;
+    `;
+  }}
+`;
+
+export const DigestFoot = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-width: 0;
+
+  > button {
+    max-width: 100%;
+    white-space: normal;
+    text-align: center;
+  }
+`;
+
+export const DigestStatus = styled.p`
+  ${({ theme }) => {
+    const t = resolveTheme(theme);
+    return css`
+      font-size: 13px;
+      font-weight: 600;
+      color: ${t.pine};
+      overflow-wrap: anywhere;
+    `;
+  }}
+`;
+
 /* KPI Metric Tiles */
 export const KpiGrid = styled.div`
   display: grid;

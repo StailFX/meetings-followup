@@ -1,4 +1,4 @@
-import { getFollowup } from '../src/followup';
+import { buildLocalDigest, getFollowup } from '../src/followup';
 import type { Task } from '../src/followup';
 import data from '../fixtures/team_board_sample.json';
 
@@ -133,4 +133,49 @@ test('при принятии поручение переходит из unconfi
   expect(ids(after.upcoming)).toEqual(['t-move']);
   expect(after.unconfirmed).toEqual([]);
   expect(after.pending).toEqual([]);
+});
+
+test('buildLocalDigest формирует детерминированный дайджест с рисками, шагами, вопросами и shareText', () => {
+  const followup = getFollowup(
+    [
+      ...data.tasks,
+      task('2026-12-09', { id: 't-rej', title: 'Пересмотреть бюджет', assignmentState: 'rejected' }),
+      task('2026-12-12', { id: 't-pend', title: 'Уточнить релиз', assignmentState: 'pending' }),
+    ],
+    data.questions,
+    data.asOfDate,
+  );
+  const digest = buildLocalDigest(followup, 'Все встречи команды', data.asOfDate);
+
+  expect(digest.mode).toBe('manual');
+  expect(digest.scopeTitle).toBe('Все встречи команды');
+  expect(digest.asOfDate).toBe('2026-12-11');
+  expect(digest.headline).toContain('11.12.2026');
+  expect(digest.headline).toContain('просрочено 1');
+  expect(digest.risks.map((item) => item.ref?.id)).toEqual(['t2', 't-rej']);
+  expect(digest.nextSteps.map((item) => item.ref?.id)).toEqual(['t-pend', 't1', 't3']);
+  expect(digest.highlights).toEqual([
+    {
+      text: 'Открытый вопрос: Какой язык нужен для второй версии?',
+      ref: { kind: 'question', id: 'q1', meetingId: 'm1' },
+    },
+  ]);
+  expect(digest.shareText).toContain('Сводка: Все встречи команды (11.12.2026)');
+  expect(digest.shareText).toContain('Риски:');
+  expect(digest.shareText).toContain('Ближайшие шаги:');
+  expect(digest.shareText).toContain('Фокус и вопросы:');
+});
+
+test('buildLocalDigest для пустых данных формирует спокойный заголовок и пустые группы', () => {
+  const empty = getFollowup([], [], '2026-12-14');
+  const digest = buildLocalDigest(empty, 'Планёрка', '2026-12-14');
+
+  expect(digest.mode).toBe('manual');
+  expect(digest.headline).toBe('На 14.12.2026: критичных рисков, просрочек и открытых вопросов нет.');
+  expect(digest.risks).toEqual([]);
+  expect(digest.nextSteps).toEqual([]);
+  expect(digest.highlights).toEqual([]);
+  expect(digest.shareText).toBe(
+    'Сводка: Планёрка (14.12.2026)\nНа 14.12.2026: критичных рисков, просрочек и открытых вопросов нет.',
+  );
 });
