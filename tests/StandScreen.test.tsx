@@ -189,3 +189,15 @@ test('сессия хоста не заменяется анонимной, па
   expect(onUnauthorized).toHaveBeenCalledTimes(1);
   expect(fetcher.mock.calls.map(([url]) => url)).toEqual(['/api/tasks', '/api/questions', '/api/runs']);
 });
+
+test('автономный экран при 401 скрывает скелетон подзаголовка, показывает кнопку входа и фирменный знак', async () => {
+  const fetcher = jest.fn(async (_url: RequestInfo | URL) => ({ ok: false, status: 401 } as Response));
+  globalThis.fetch = fetcher;
+  const { container } = render(<Screen mode="stand" context={{ auth: { role: 'owner' } }} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Сессия истекла');
+  expect(screen.getByRole('link', { name: 'Войти' })).toHaveAttribute('href', '/login');
+  expect(screen.getByRole('button', { name: 'Повторить загрузку' })).toBeVisible();
+  expect(container.querySelector('[aria-busy="true"]')).toBeNull();
+  expect(container.querySelector('header svg, nav svg')).not.toBeNull();
+  expect(screen.queryByText('R')).toBeNull();
+});

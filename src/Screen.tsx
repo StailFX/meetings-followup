@@ -1,4 +1,4 @@
-import { ActionPill, Button, ButtonBase, Disclosure, ProgressBar, Select, Skeleton, TextArea } from '@replica/ui';
+import { ActionPill, Button, ButtonBase, Disclosure, ProgressBar, ReplicaMark, Select, Skeleton, TextArea } from '@replica/ui';
 import { Global } from '@emotion/react';
 import {
   useCallback,
@@ -33,7 +33,6 @@ import {
   Badge,
   BadgeGroup,
   BrandLink,
-  BrandMark,
   ColumnsGrid,
   ColumnStack,
   ContentWrap,
@@ -58,6 +57,7 @@ import {
   PlanChooser,
   ScopeField,
   EmptyText,
+  ErrorActions,
   ErrorCard,
   Eyebrow,
   FollowupRoot,
@@ -260,12 +260,12 @@ function StandaloneTopBar({ context }: { context?: FollowupContext }) {
     <StandaloneNav aria-label="Навигация Реплики">
       {context?.navigate ? (
         <NavLink path="/" context={context} variant="brand">
-          <BrandMark aria-hidden="true">R</BrandMark>
+          <ReplicaMark size={24} />
           <span>Реплика</span>
         </NavLink>
       ) : (
         <BrandLink href={intakeHref}>
-          <BrandMark aria-hidden="true">R</BrandMark>
+          <ReplicaMark size={24} />
           <span>Реплика</span>
         </BrandLink>
       )}
@@ -491,15 +491,17 @@ function UnconfirmedGroup({
               <UnconfirmedMain>
                 <UnconfirmedHeading>
                   <UnconfirmedTitle>{task.title}</UnconfirmedTitle>
-                  {assignmentState === 'rejected' ? (
-                    <Badge $tone="danger">
-                      {canReassignRejected ? 'Отказ · переназначить' : 'Отказ'}
-                    </Badge>
-                  ) : (
-                    <Badge $tone="neutral">Ожидает ответа</Badge>
-                  )}
-                  {urgency === 'overdue' && <Badge $tone="danger">Срок прошёл</Badge>}
-                  {urgency === 'soon' && <Badge $tone="wait">Скоро срок</Badge>}
+                  <BadgeGroup>
+                    {assignmentState === 'rejected' ? (
+                      <Badge $tone="danger">
+                        {canReassignRejected ? 'Отказ · переназначить' : 'Отказ'}
+                      </Badge>
+                    ) : (
+                      <Badge $tone="neutral">Ожидает ответа</Badge>
+                    )}
+                    {urgency === 'overdue' && <Badge $tone="danger">Срок прошёл</Badge>}
+                    {urgency === 'soon' && <Badge $tone="wait">Скоро срок</Badge>}
+                  </BadgeGroup>
                 </UnconfirmedHeading>
                 <UnconfirmedMeta>
                   {task.assignee || 'Без исполнителя'} · {formatDate(task.dueDate)} · {meetingLabel}
@@ -1332,7 +1334,9 @@ function StandScreen({
   );
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState<
-    { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; data: FollowupData }
+    | { kind: 'loading' }
+    | { kind: 'error'; message: string; unauthorized: boolean }
+    | { kind: 'ready'; data: FollowupData }
   >({ kind: 'loading' });
 
   useEffect(() => {
@@ -1351,9 +1355,11 @@ function StandScreen({
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
+          const message = error instanceof Error ? error.message : 'Не удалось загрузить сводку.';
           setState({
             kind: 'error',
-            message: error instanceof Error ? error.message : 'Не удалось загрузить сводку.',
+            message,
+            unauthorized: /сессия истекла|войдите/i.test(message),
           });
         }
       });
@@ -1408,7 +1414,9 @@ function StandScreen({
           <div>
             <Eyebrow><span>Реплика / </span>Контроль поручений</Eyebrow>
             <ScreenTitle>Сводка команды</ScreenTitle>
-            <Subtitle><Skeleton height={21} width="100%" /></Subtitle>
+            {state.kind === 'loading' && (
+              <Subtitle><Skeleton height={21} width="100%" /></Subtitle>
+            )}
           </div>
           <ModeBadge $tone="team">{context?.badgeLabel ?? 'Команда'}</ModeBadge>
         </ScreenHeader>
@@ -1423,9 +1431,26 @@ function StandScreen({
         ) : (
           <ErrorCard>
             <p role="alert">{state.message}</p>
-            <Button className="rf-button" type="button" onClick={refresh}>
-              Повторить загрузку
-            </Button>
+            <ErrorActions>
+              {state.unauthorized && !context?.embedded && (
+                <Button
+                  as="a"
+                  className="rf-button"
+                  variant="primary"
+                  href={isBrojsHost() ? '/les#/login' : appHref(context?.basePath, '/login')}
+                >
+                  Войти
+                </Button>
+              )}
+              <Button
+                className="rf-button"
+                variant={state.unauthorized && !context?.embedded ? 'secondary' : 'primary'}
+                type="button"
+                onClick={refresh}
+              >
+                Повторить загрузку
+              </Button>
+            </ErrorActions>
           </ErrorCard>
         )}
       </ContentWrap>

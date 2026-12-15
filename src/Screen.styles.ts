@@ -270,7 +270,6 @@ export const Eyebrow = styled.p`
       margin-bottom: 8px;
       @container (max-width: 540px) {
         margin-bottom: 0;
-        span { display: none; }
       }
     `;
   }}
@@ -1013,6 +1012,13 @@ export const ErrorCard = styled.div`
       gap: 16px;
     `;
   }}
+`;
+
+export const ErrorActions = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
 `;
 
 export const SectionHead = styled.div`
