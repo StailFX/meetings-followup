@@ -669,18 +669,20 @@ function FollowupView({
     const unsubTask = services.subscribe?.('task', () => void reloadLive());
     const unsubQ = services.subscribe?.('question', () => void reloadLive());
     const unsubRun = services.subscribe?.('run', () => void reloadLive());
+    // Coalesce paired foreground events only. Entity changes always supersede reads.
+    let foregroundRead: Promise<void> | undefined;
     const onVisible = () => {
-      if (document.visibilityState === 'visible') void reloadLive();
+      if (document.visibilityState !== 'visible' || foregroundRead) return;
+      foregroundRead = reloadLive().finally(() => { foregroundRead = undefined; });
     };
-    const onFocus = () => void reloadLive();
-    window.addEventListener('focus', onFocus);
+    window.addEventListener('focus', onVisible);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       loadSeq.current++;
       unsubTask?.();
       unsubQ?.();
       unsubRun?.();
-      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('focus', onVisible);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [services, reloadLive]);

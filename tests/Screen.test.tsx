@@ -545,3 +545,19 @@ test.each([
     expect(navigate).toHaveBeenCalledWith('/board/tasks/t-rej');
   }
 });
+
+test('возврат во вкладку запускает одну серию чтений', async () => {
+  const services = {
+    listTasks: jest.fn().mockResolvedValue([]), listMeetings: jest.fn().mockResolvedValue([]),
+    listQuestions: jest.fn().mockResolvedValue([]), setQuestionStatus: jest.fn(),
+  };
+  render(<Screen context={{ basePath: '/', services }} />);
+  await screen.findByRole('heading', { name: 'Сводка команды' });
+  await act(async () => {
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('focus'));
+  });
+  expect(services.listTasks).toHaveBeenCalledTimes(2);
+  expect(services.listMeetings).toHaveBeenCalledTimes(2);
+  expect(services.listQuestions).toHaveBeenCalledTimes(2);
+});
