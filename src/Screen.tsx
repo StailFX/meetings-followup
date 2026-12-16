@@ -611,6 +611,9 @@ function FollowupView({
   );
   const [loading, setLoading] = useState(Boolean(services));
   const loadSeq = useRef(0);
+  const liveActive = useRef(false);
+  const savingQuestion = useRef(false);
+  const pendingRefresh = useRef(false);
 
   useEffect(() => {
     if (!isStand || !standData) return;
@@ -664,20 +667,43 @@ function FollowupView({
 
   useEffect(() => {
     if (!services) return;
+    liveActive.current = true;
+    let foregroundRead: { seq: number; promise: Promise<void> } | undefined;
+    const startForeground = () => {
+      const promise = reloadLive();
+      const current = { seq: loadSeq.current, promise };
+      foregroundRead = current;
+      void promise.finally(() => {
+        if (foregroundRead === current) foregroundRead = undefined;
+      });
+    };
+    const scheduleRefresh = () => {
+      if (savingQuestion.current) {
+        pendingRefresh.current = true;
+        return;
+      }
+      void reloadLive();
+    };
     setLoading(true);
-    void reloadLive();
-    const unsubTask = services.subscribe?.('task', () => void reloadLive());
-    const unsubQ = services.subscribe?.('question', () => void reloadLive());
-    const unsubRun = services.subscribe?.('run', () => void reloadLive());
+    startForeground();
+    const unsubTask = services.subscribe?.('task', scheduleRefresh);
+    const unsubQ = services.subscribe?.('question', scheduleRefresh);
+    const unsubRun = services.subscribe?.('run', scheduleRefresh);
     // Coalesce paired foreground events only. Entity changes always supersede reads.
-    let foregroundRead: Promise<void> | undefined;
     const onVisible = () => {
-      if (document.visibilityState !== 'visible' || foregroundRead) return;
-      foregroundRead = reloadLive().finally(() => { foregroundRead = undefined; });
+      if (document.visibilityState !== 'visible') return;
+      if (savingQuestion.current) {
+        pendingRefresh.current = true;
+        return;
+      }
+      if (foregroundRead && foregroundRead.seq === loadSeq.current) return;
+      startForeground();
     };
     window.addEventListener('focus', onVisible);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
+      liveActive.current = false;
+      pendingRefresh.current = false;
       loadSeq.current++;
       unsubTask?.();
       unsubQ?.();
@@ -882,7 +908,9 @@ function FollowupView({
       return;
     }
     const writer = services ? services.setQuestionStatus : onStandQuestionStatus;
-    if (!writer || busyQuestionId) return;
+    if (!writer || busyQuestionId || savingQuestion.current) return;
+    savingQuestion.current = true;
+    pendingRefresh.current = false;
     dispatch(setBusyQuestionId(question.id));
     dispatch(clearError());
     try {
@@ -892,9 +920,12 @@ function FollowupView({
         requestId: newRequestId(),
         status,
       });
+      if (services && !liveActive.current) return;
+      if (services) loadSeq.current++;
       setQuestions((current) => current.map((item) => (item.id === updated.id ? updated : item)));
       onStandQuestionUpdated?.(updated);
     } catch (error) {
+      if (services && !liveActive.current) return;
       if (services && isUnauthorized(error)) {
         onUnauthorized?.();
         dispatch(setError('Сессия истекла. Войдите снова.'));
@@ -904,10 +935,16 @@ function FollowupView({
         setError(error instanceof Error ? error.message : 'Не удалось обновить статус вопроса.'),
       );
       if (services) {
+        pendingRefresh.current = false;
         await reloadLive();
       }
     } finally {
+      savingQuestion.current = false;
       dispatch(setBusyQuestionId(null));
+      if (services && liveActive.current && pendingRefresh.current) {
+        pendingRefresh.current = false;
+        void reloadLive();
+      }
     }
   }
 

@@ -561,3 +561,79 @@ test('возврат во вкладку запускает одну серию 
   expect(services.listMeetings).toHaveBeenCalledTimes(2);
   expect(services.listQuestions).toHaveBeenCalledTimes(2);
 });
+
+test('зависшее чтение по фокусу, перекрытое событием, не блокирует следующий возврат во вкладку', async () => {
+  let onTask: (() => void) | undefined;
+  let resolveSlowTasks!: (value: never[]) => void;
+  const listTasks = jest.fn()
+    .mockResolvedValueOnce([])
+    .mockImplementationOnce(() => new Promise((resolve) => { resolveSlowTasks = resolve; }))
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([]);
+  const services = {
+    listTasks,
+    listMeetings: jest.fn().mockResolvedValue([]),
+    listQuestions: jest.fn().mockResolvedValue([]),
+    setQuestionStatus: jest.fn(),
+    subscribe: jest.fn((entity: 'task' | 'question' | 'run', cb: () => void) => {
+      if (entity === 'task') onTask = cb;
+      return () => {};
+    }),
+  };
+  render(<Screen context={{ basePath: '/', services }} />);
+  await screen.findByRole('heading', { name: 'Сводка команды' });
+
+  act(() => { window.dispatchEvent(new Event('focus')); });
+  expect(listTasks).toHaveBeenCalledTimes(2);
+
+  await act(async () => { onTask?.(); });
+  expect(listTasks).toHaveBeenCalledTimes(3);
+
+  await act(async () => { window.dispatchEvent(new Event('focus')); });
+  expect(listTasks).toHaveBeenCalledTimes(4);
+
+  await act(async () => { resolveSlowTasks([]); });
+});
+
+test('фокус во время сохранения статуса вопроса не откатывает сохранённый статус устаревшим чтением', async () => {
+  const user = userEvent.setup();
+  const openQ = {
+    id: 'q1',
+    meetingId: 'm1',
+    meetingTitle: 'Планёрка',
+    text: 'Язык релиза?',
+    status: 'open' as const,
+    revision: 1,
+  };
+  const closedQ = { ...openQ, status: 'closed' as const, revision: 2 };
+  let resolveSave!: (value: typeof closedQ) => void;
+  let resolveStaleQuestions!: (value: (typeof openQ)[]) => void;
+  const listQuestions = jest.fn()
+    .mockResolvedValueOnce([openQ])
+    .mockImplementationOnce(() => new Promise((resolve) => { resolveStaleQuestions = resolve; }))
+    .mockResolvedValueOnce([closedQ]);
+  const services = {
+    listMeetings: jest.fn().mockResolvedValue([{ id: 'm1', title: 'Планёрка' }]),
+    listTasks: jest.fn().mockResolvedValue([]),
+    listQuestions,
+    setQuestionStatus: jest.fn(() => new Promise<typeof closedQ>((resolve) => { resolveSave = resolve; })),
+  };
+
+  render(<Screen context={{ basePath: '/', services }} />);
+  await screen.findByText('Язык релиза?');
+  expect(counters()).toEqual(['0', '0', '1']);
+
+  // Trigger a slow focus read before save completes
+  act(() => { window.dispatchEvent(new Event('focus')); });
+  expect(listQuestions).toHaveBeenCalledTimes(2);
+
+  // Save question status while the stale focus read is still in flight
+  await user.click(screen.getByRole('button', { name: 'Закрыть вопрос: Язык релиза?' }));
+  expect(services.setQuestionStatus).toHaveBeenCalledTimes(1);
+  await act(async () => { resolveSave(closedQ); });
+  expect(counters()).toEqual(['0', '0', '0']);
+
+  // Stale focus read resolves late with old 'open' status — must NOT revert to 1
+  await act(async () => { resolveStaleQuestions([openQ]); });
+  expect(counters()).toEqual(['0', '0', '0']);
+});
