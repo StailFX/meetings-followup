@@ -1061,6 +1061,36 @@ function FollowupView({
           <FollowupSkeleton />
         ) : (
           <>
+            <KpiGrid aria-label="Показатели сводки">
+              {([
+                { id: 'overdue', label: 'Просрочено', count: overdue.length,
+                  tone: overdue.length ? 'danger' : 'default',
+                  icon: 'M12 3a9 9 0 1 0 .01 0M12 7v5l3 2M4 3l-2 2M20 3l2 2' },
+                { id: 'upcoming', label: 'Ближайшие 7 дней', count: upcoming.length,
+                  tone: 'pine', icon: 'M4 5h16v16H4zM8 3v4m8-4v4M4 10h16M8 15l3 3 5-5' },
+                { id: 'questions', label: 'Открытые вопросы', count: openQuestions.length,
+                  tone: openQuestions.length ? 'warn' : 'default',
+                  icon: 'M3 4h18v14H9l-5 4v-4H3zM10 9a2 2 0 1 1 3 2l-1 1M12 15h.01' },
+              ] as const).map(({ id, label, count, tone, icon }) => (
+                <KpiCard key={id} className="rf-metric" $tone={tone}>
+                  <ButtonBase
+                    type="button"
+                    aria-controls={`rf-${id}`}
+                    onClick={(event) => {
+                      scrollToScreenSection(event.currentTarget, `rf-${id}`);
+                    }}
+                  >
+                    <span>
+                      <strong aria-live="polite">{count}</strong>
+                      <svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24">
+                        <path d={icon} />
+                      </svg>
+                    </span>
+                    <span>{label}</span>
+                  </ButtonBase>
+                </KpiCard>
+              ))}
+            </KpiGrid>
             <DigestCard id="rf-digest" aria-labelledby="rf-digest-title">
               <DigestHead>
                 <DigestTitleGroup>
@@ -1144,36 +1174,6 @@ function FollowupView({
                 </DigestBody>
               )}
             </DigestCard>
-            <KpiGrid aria-label="Показатели сводки">
-              {([
-                { id: 'overdue', label: 'Просрочено', count: overdue.length,
-                  tone: overdue.length ? 'danger' : 'default',
-                  icon: 'M12 3a9 9 0 1 0 .01 0M12 7v5l3 2M4 3l-2 2M20 3l2 2' },
-                { id: 'upcoming', label: 'Ближайшие 7 дней', count: upcoming.length,
-                  tone: 'pine', icon: 'M4 5h16v16H4zM8 3v4m8-4v4M4 10h16M8 15l3 3 5-5' },
-                { id: 'questions', label: 'Открытые вопросы', count: openQuestions.length,
-                  tone: openQuestions.length ? 'warn' : 'default',
-                  icon: 'M3 4h18v14H9l-5 4v-4H3zM10 9a2 2 0 1 1 3 2l-1 1M12 15h.01' },
-              ] as const).map(({ id, label, count, tone, icon }) => (
-                <KpiCard key={id} className="rf-metric" $tone={tone}>
-                  <ButtonBase
-                    type="button"
-                    aria-controls={`rf-${id}`}
-                    onClick={(event) => {
-                      scrollToScreenSection(event.currentTarget, `rf-${id}`);
-                    }}
-                  >
-                    <span>
-                      <strong aria-live="polite">{count}</strong>
-                      <svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24">
-                        <path d={icon} />
-                      </svg>
-                    </span>
-                    <span>{label}</span>
-                  </ButtonBase>
-                </KpiCard>
-              ))}
-            </KpiGrid>
             <UnconfirmedGroup
               items={unconfirmed}
               pendingCount={pending.length}

@@ -279,7 +279,7 @@ export const ScreenTitle = styled.h1`
   ${({ theme }) => {
     const t = resolveTheme(theme);
     return css`
-      font-size: clamp(30px, 4vw, 44px);
+      font-size: var(--replica-page-title, clamp(26px, 2.5vw, 32px));
       font-weight: 700;
       line-height: 1.12;
       letter-spacing: -0.045em;
@@ -708,7 +708,8 @@ export const KpiGrid = styled.div`
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--rf-panel-gap);
   margin-bottom: var(--rf-panel-gap);
-  animation: ${fadeIn} 220ms ease-out;
+  animation: ${fadeIn} 160ms ease-out;
+  .rs-stage & { animation: none; }
 
   @media (max-width: 520px) {
     gap: 8px;
@@ -736,7 +737,8 @@ export const KpiCard = styled('div', transientProps)<{
       border: 1px solid ${t.line};
       border-radius: 16px;
       box-shadow: ${t.shadows.sm};
-      transition: border-color 180ms ease, box-shadow 180ms ease;
+      transition: border-color 120ms ease, box-shadow 120ms ease;
+      &:has(button:focus-visible) { border-color: ${t.pine}; }
       &:hover { border-color: ${t.lineStrong}; box-shadow: ${t.shadows.hover}; }
       [aria-hidden='true'] > & { padding: 20px var(--rf-panel-inset); }
       > button {
@@ -811,7 +813,8 @@ export const ColumnsGrid = styled.div`
   grid-template-columns: minmax(0, 1.45fr) minmax(340px, 1fr);
   gap: var(--rf-panel-gap);
   align-items: start;
-  animation: ${fadeIn} 220ms ease-out;
+  animation: ${fadeIn} 160ms ease-out;
+  .rs-stage & { animation: none; }
 
   @container (max-width: 730px) {
     grid-template-columns: minmax(0, 1fr);
