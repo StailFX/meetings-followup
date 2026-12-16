@@ -910,6 +910,12 @@ export const UnconfirmedRow = styled('li', transientProps)<{
       border-radius: 12px;
       background: ${t.surface};
       min-width: 0;
+      content-visibility: auto;
+      contain-intrinsic-size: auto 76px;
+
+      &:focus-within {
+        content-visibility: visible;
+      }
 
       @container (max-width: 640px) {
         grid-template-columns: minmax(0, 1fr);
@@ -1051,6 +1057,12 @@ export const ItemList = styled.ul`
 const rowCardBase = css`
   border-top: 1px solid rgba(16, 63, 54, 0.10);
   padding-block: 16px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 128px;
+
+  &:focus-within {
+    content-visibility: visible;
+  }
 
   &:last-child { padding-bottom: 0; }
 `;
