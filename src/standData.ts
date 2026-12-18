@@ -47,6 +47,7 @@ export type SetQuestionStatusCommand = {
   expectedRevision: number;
   requestId: string;
   status: QuestionStatus;
+  answer?: string;
 };
 
 export type RequestFollowupDigestParams = {
@@ -154,9 +155,10 @@ function isOptionalSource(value: unknown): boolean {
 function isTaskRecord(item: unknown): item is Task {
   return object(item)
     && ['id', 'meetingId', 'title', 'status'].every((field) => typeof item[field] === 'string')
-    && ['assignee', 'dueDate', 'assignmentState', 'runId', 'segmentId', 'meetingTitle'].every(
+    && ['assignee', 'assigneeUserId', 'dueDate', 'rejectionReason', 'assignmentState', 'runId', 'segmentId', 'meetingTitle'].every(
       (field) => isNullableString(item[field]),
     )
+    && (item.archived === undefined || typeof item.archived === 'boolean')
     && (item.revision === undefined || typeof item.revision === 'number')
     && isOptionalSource(item.source);
 }
@@ -164,7 +166,7 @@ function isTaskRecord(item: unknown): item is Task {
 function isQuestionRecord(item: unknown): item is Question {
   return object(item)
     && ['id', 'meetingId', 'text', 'status'].every((field) => typeof item[field] === 'string')
-    && ['runId', 'segmentId', 'meetingTitle'].every((field) => isNullableString(item[field]))
+    && ['runId', 'segmentId', 'meetingTitle', 'answer', 'closedAt', 'closedBy'].every((field) => isNullableString(item[field]))
     && (item.revision === undefined || typeof item.revision === 'number')
     && isOptionalSource(item.source);
 }
@@ -215,6 +217,9 @@ function parseFollowupDigest(payload: unknown): FollowupDigest {
     mode: payload.mode,
     ...(typeof payload.fallbackReason === 'string'
       ? { fallbackReason: payload.fallbackReason }
+      : {}),
+    ...(typeof payload.savedAt === 'string'
+      ? { savedAt: payload.savedAt }
       : {}),
     ...(object(payload.agentMeta)
       ? { agentMeta: payload.agentMeta as FollowupDigest['agentMeta'] }
@@ -436,6 +441,7 @@ export function createStandClient(
           requestId: command.requestId,
           expectedRevision: command.expectedRevision,
           status: command.status,
+          ...(command.answer ? { answer: command.answer } : {}),
         },
       });
       if (!isQuestionRecord(payload)) {

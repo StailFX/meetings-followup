@@ -968,6 +968,86 @@ export const UnconfirmedMeta = styled.p`
   }}
 `;
 
+export const FilterPillsRow = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+
+  button {
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 5px 11px;
+    border-radius: 999px;
+    border: 1px solid #d1ddd0;
+    background: #ffffff;
+    color: #294139;
+    cursor: pointer;
+    transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+  }
+
+  button[aria-pressed='true'] {
+    background: #13463c;
+    border-color: #13463c;
+    color: #f6faf6;
+  }
+
+  button:focus-visible {
+    outline: 2px solid #2b7548;
+    outline-offset: 2px;
+  }
+`;
+
+export const AnswerForm = styled.form`
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f5f8f4;
+  border: 1px solid #d9e4d8;
+`;
+
+export const AnswerFormActions = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+`;
+
+export const AnswerNote = styled.p`
+  margin: 6px 0 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #eef6e9;
+  border: 1px solid #cde2c3;
+  color: #19442e;
+  font-size: 13px;
+  line-height: 1.45;
+`;
+
+export const RejectionNote = styled.p`
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: #8b3118;
+  line-height: 1.4;
+`;
+
+export const PlanUpgradeBanner = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #f4f8f1;
+  border: 1px solid #cfe0cb;
+  font-size: 13px;
+  color: #1b4337;
+  grid-column: 1 / -1;
+`;
+
 export const UnconfirmedActions = styled.div`
   display: flex;
   flex-wrap: wrap;

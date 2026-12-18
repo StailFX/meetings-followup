@@ -637,3 +637,212 @@ test('фокус во время сохранения статуса вопро�
   await act(async () => { resolveStaleQuestions([openQ]); });
   expect(counters()).toEqual(['0', '0', '0']);
 });
+
+test('горизонт сроков, фильтр по исполнителю, архивные задачи и вынос в повестку', async () => {
+  const user = userEvent.setup();
+  const navigate = jest.fn();
+  const liveServices = {
+    listMeetings: jest.fn().mockResolvedValue([{ id: 'm1', title: 'Планёрка' }]),
+    listTasks: jest.fn().mockResolvedValue([
+      {
+        id: 't-over',
+        meetingId: 'm1',
+        meetingTitle: 'Планёрка',
+        title: 'Просроченная смета',
+        assignee: 'Анна',
+        assigneeUserId: 'u-anna',
+        dueDate: '2026-12-10',
+        status: 'todo',
+        assignmentState: 'accepted',
+      },
+      {
+        id: 't-today',
+        meetingId: 'm1',
+        meetingTitle: 'Планёрка',
+        title: 'Задача на сегодня',
+        assignee: 'Анна',
+        assigneeUserId: 'u-anna',
+        dueDate: '2026-12-11',
+        status: 'todo',
+        assignmentState: 'accepted',
+      },
+      {
+        id: 't-10d',
+        meetingId: 'm1',
+        meetingTitle: 'Планёрка',
+        title: 'Задача через 10 дней',
+        assignee: 'Борис',
+        assigneeUserId: 'u-boris',
+        dueDate: '2026-12-21',
+        status: 'todo',
+        assignmentState: 'accepted',
+      },
+      {
+        id: 't-30d',
+        meetingId: 'm1',
+        meetingTitle: 'Планёрка',
+        title: 'Дальняя задача',
+        assignee: 'Борис',
+        assigneeUserId: 'u-boris',
+        dueDate: '2027-01-10',
+        status: 'todo',
+        assignmentState: 'accepted',
+      },
+      {
+        id: 't-arch',
+        meetingId: 'm1',
+        meetingTitle: 'Планёрка',
+        title: 'Архивная задача',
+        assignee: 'Анна',
+        dueDate: '2026-12-09',
+        status: 'todo',
+        assignmentState: 'accepted',
+        archived: true,
+      },
+      {
+        id: 't-rej',
+        meetingId: 'm1',
+        meetingTitle: 'Планёрка',
+        title: 'Отклонённый договор',
+        assignee: 'Борис',
+        dueDate: '2026-12-15',
+        status: 'todo',
+        assignmentState: 'rejected',
+        rejectionReason: 'Не моя зона ответственности',
+      },
+    ]),
+    listQuestions: jest.fn().mockResolvedValue([]),
+    setQuestionStatus: jest.fn(),
+  };
+
+  render(
+    <Screen
+      context={{
+        basePath: '/',
+        navigate,
+        services: liveServices,
+        asOfDate: '2026-12-11',
+        embedded: true,
+        auth: { role: 'owner', user: { id: 'u-anna', name: 'Анна' } },
+      }}
+    />,
+  );
+
+  expect(await screen.findByText('Просроченная смета')).toBeVisible();
+  expect(screen.queryByText('Архивная задача')).not.toBeInTheDocument();
+  expect(screen.getByText(/Не моя зона ответственности/)).toBeVisible();
+
+  // Default 7d horizon shows today's task but not 10d or 30d
+  expect(screen.getByText('Задача на сегодня')).toBeVisible();
+  expect(screen.queryByText('Задача через 10 дней')).not.toBeInTheDocument();
+
+  // Switch to 14d horizon -> includes 10d task
+  await user.click(screen.getByRole('button', { name: '14 дней' }));
+  expect(screen.getByText('Задача через 10 дней')).toBeVisible();
+  expect(screen.queryByText('Дальняя задача')).not.toBeInTheDocument();
+
+  // Switch to All -> includes 30d task
+  await user.click(screen.getByRole('button', { name: 'Все' }));
+  expect(screen.getByText('Дальняя задача')).toBeVisible();
+
+  // Switch to Today -> only today's task in upcoming
+  await user.click(screen.getByRole('button', { name: 'Сегодня' }));
+  expect(screen.getByText('Задача на сегодня')).toBeVisible();
+  expect(screen.queryByText('Задача через 10 дней')).not.toBeInTheDocument();
+
+  // Вынести в повестку from overdue and rejected tasks
+  const agendaLinks = screen.getAllByRole('link', { name: 'Вынести в повестку' });
+  expect(agendaLinks.length).toBeGreaterThanOrEqual(2);
+  await user.click(agendaLinks[0]);
+  expect(navigate).toHaveBeenCalledWith(expect.stringMatching(/^\/agendas\/new\?taskId=(t-rej|t-over)$/));
+
+  // Filter by "Мои" (Анна) hides Борис's rejected task
+  await user.click(screen.getByRole('button', { name: 'Мои' }));
+  expect(screen.getByText('Просроченная смета')).toBeVisible();
+  expect(screen.queryByText('Отклонённый договор')).not.toBeInTheDocument();
+});
+
+test('закрытие вопроса с ответом, фокус по ?questionId, автозагрузка дайджеста и серверный тариф Free', async () => {
+  const user = userEvent.setup();
+  const navigate = jest.fn();
+  const openQ = {
+    id: 'q-focus',
+    meetingId: 'm1',
+    meetingTitle: 'Планёрка',
+    text: 'Когда фиксируем релиз?',
+    status: 'open' as const,
+    revision: 1,
+  };
+  const savedDigest = {
+    scopeTitle: 'Планёрка',
+    asOfDate: '2026-12-11',
+    headline: 'Сохранённый серверный дайджест',
+    highlights: [],
+    risks: [],
+    nextSteps: [],
+    shareText: 'Сохранённый серверный дайджест',
+    mode: 'manual' as const,
+    savedAt: '2026-12-11T10:00:00Z',
+  };
+  const liveServices = {
+    listMeetings: jest.fn().mockResolvedValue([
+      { id: 'm1', title: 'Планёрка' },
+      { id: 'm2', title: 'Ретро' },
+    ]),
+    listTasks: jest.fn().mockResolvedValue([]),
+    listQuestions: jest.fn().mockResolvedValue([openQ]),
+    setQuestionStatus: jest.fn().mockResolvedValue({
+      ...openQ,
+      status: 'closed' as const,
+      answer: 'Релиз перенесён на понедельник',
+      revision: 2,
+    }),
+    getLatestDigest: jest.fn().mockResolvedValue(savedDigest),
+  };
+
+  render(
+    <Screen
+      context={{
+        basePath: '/',
+        route: '/followup?questionId=q-focus',
+        navigate,
+        services: liveServices,
+        asOfDate: '2026-12-11',
+        embedded: true,
+        auth: { role: 'owner' },
+        billing: { plan: 'free', monthlyRunsUsed: 1, monthlyRunsLimit: 3 },
+      }}
+    />,
+  );
+
+  // Saved digest restored automatically
+  expect(await screen.findByText('Сохранённый серверный дайджест')).toBeVisible();
+  expect(liveServices.getLatestDigest).toHaveBeenCalledWith('m1');
+
+  // Demo tariff switcher & demo TariffCard are hidden; contextual Free banner links to /team
+  expect(screen.queryByRole('group', { name: 'Предпросмотр тарифа' })).not.toBeInTheDocument();
+  expect(screen.queryByText('Бесплатный тариф')).not.toBeInTheDocument();
+  const planBtn = screen.getByRole('button', { name: 'Настроить тариф' });
+  await user.click(planBtn);
+  expect(navigate).toHaveBeenCalledWith('/team');
+
+  // Focused question has data-focused="true"
+  const qItem = screen.getByText('Когда фиксируем релиз?').closest('li');
+  expect(qItem).toHaveAttribute('data-focused', 'true');
+
+  // Close question with answer
+  await user.click(screen.getByRole('button', { name: 'С ответом' }));
+  await user.type(screen.getByLabelText('Ответ или итог решения'), 'Релиз перенесён на понедельник');
+  await user.click(screen.getByRole('button', { name: 'Сохранить и закрыть' }));
+
+  expect(liveServices.setQuestionStatus).toHaveBeenCalledWith(
+    expect.objectContaining({
+      questionId: 'q-focus',
+      status: 'closed',
+      answer: 'Релиз перенесён на понедельник',
+    }),
+  );
+
+  await user.click(screen.getByText('Закрытые вопросы (1)'));
+  expect(screen.getByText(/Релиз перенесён на понедельник/)).toBeVisible();
+});

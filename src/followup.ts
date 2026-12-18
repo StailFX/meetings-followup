@@ -19,6 +19,8 @@ export type MeetingSummary = {
   title: string;
 };
 
+export type FollowupHorizon = 'today' | '7d' | '14d' | 'all';
+
 export type Task = {
   id: string;
   meetingId: string;
@@ -27,7 +29,10 @@ export type Task = {
   segmentId?: string;
   title: string;
   assignee?: string | null;
+  assigneeUserId?: string | null;
   dueDate?: string | null;
+  rejectionReason?: string | null;
+  archived?: boolean;
   status: TaskStatus | string;
   assignmentState?: AssignmentState | string;
   revision?: number;
@@ -42,6 +47,9 @@ export type Question = {
   segmentId?: string;
   text: string;
   status: QuestionStatus | string;
+  answer?: string | null;
+  closedAt?: string | null;
+  closedBy?: string | null;
   revision?: number;
   source?: SourceRef | null;
 };
@@ -81,6 +89,7 @@ export type FollowupDigest = {
   shareText: string;
   mode: DigestMode;
   fallbackReason?: string;
+  savedAt?: string;
   agentMeta?: DigestAgentMeta;
 };
 
@@ -143,20 +152,24 @@ export function getFollowup(
   tasks: readonly Task[],
   questions: readonly Question[],
   asOfDate: string,
+  horizon: FollowupHorizon = '7d',
 ) {
   // asOfDate — календарная дата команды в формате YYYY-MM-DD.
   const baseDate = isIsoDate(asOfDate) ? asOfDate : todayIsoDate();
+  const daysSpan = horizon === 'today' ? 0 : horizon === '14d' ? 13 : 6;
   const end = new Date(`${baseDate}T00:00:00Z`);
-  end.setUTCDate(end.getUTCDate() + 6);
+  end.setUTCDate(end.getUTCDate() + daysSpan);
   const lastDay = end.toISOString().slice(0, 10);
 
-  const active = tasks.filter(
+  const nonArchived = tasks.filter((task) => !task.archived);
+
+  const active = nonArchived.filter(
     (task) => task.assignmentState === 'accepted'
       && isActiveTaskStatus(task.status)
       && isIsoDate(task.dueDate),
   );
 
-  const unconfirmed: UnconfirmedTaskItem[] = tasks
+  const unconfirmed: UnconfirmedTaskItem[] = nonArchived
     .filter(
       (task): task is Task & { assignmentState: 'pending' | 'rejected' } =>
         (task.assignmentState === 'pending' || task.assignmentState === 'rejected')
@@ -171,8 +184,10 @@ export function getFollowup(
 
   return {
     overdue: active.filter((task) => task.dueDate! < baseDate),
-    upcoming: active.filter(
-      (task) => task.dueDate! >= baseDate && task.dueDate! <= lastDay,
+    upcoming: active.filter((task) =>
+      horizon === 'all'
+        ? task.dueDate! >= baseDate
+        : task.dueDate! >= baseDate && task.dueDate! <= lastDay,
     ),
     openQuestions: questions.filter((question) => question.status === 'open'),
     unconfirmed,

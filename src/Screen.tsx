@@ -1,4 +1,4 @@
-import { ActionPill, Button, ButtonBase, Disclosure, ProgressBar, ReplicaMark, Select, Skeleton, TextArea } from '@replica/ui';
+import { ActionPill, Button, ButtonBase, Disclosure, ProgressBar, ReplicaMark, Select, Skeleton, TextArea, TextField } from '@replica/ui';
 import { Global } from '@emotion/react';
 import {
   useCallback,
@@ -23,6 +23,7 @@ import {
   todayIsoDate,
   type DigestBullet,
   type FollowupDigest,
+  type FollowupHorizon,
   type MeetingSummary,
   type Question,
   type QuestionStatus,
@@ -30,6 +31,9 @@ import {
   type UnconfirmedTaskItem,
 } from './followup';
 import {
+  AnswerForm,
+  AnswerFormActions,
+  AnswerNote,
   Badge,
   BadgeGroup,
   BrandLink,
@@ -54,7 +58,10 @@ import {
   DigestHint,
   DigestStatus,
   DigestTitleGroup,
+  FilterPillsRow,
   PlanChooser,
+  PlanUpgradeBanner,
+  RejectionNote,
   ScopeField,
   EmptyText,
   ErrorActions,
@@ -144,11 +151,21 @@ export type FollowupServices = {
   listTasks: () => Promise<readonly Task[]>;
   listQuestions: () => Promise<readonly Question[]>;
   setQuestionStatus: (command: SetQuestionStatusCommand) => Promise<Question>;
+  getLatestDigest?: (meetingId: string | null) => Promise<FollowupDigest | null>;
   subscribe?: (entity: 'task' | 'question' | 'run', onChange: () => void) => () => void;
 };
 
+export type FollowupBilling = {
+  plan: DemoPlan;
+  monthlyRunsUsed: number;
+  monthlyRunsLimit: number;
+};
+
 export type FollowupContext = {
-  auth?: { role: 'owner' | 'lead' | 'member' | 'viewer'; user?: unknown; permissions?: unknown };
+  auth?: { role: 'owner' | 'lead' | 'member' | 'viewer'; user?: { id?: string; name?: string } | unknown; permissions?: unknown };
+  billing?: FollowupBilling;
+  route?: string;
+  actor?: string;
   onUnauthorized?: () => void;
   basePath?: string;
   asOfDate?: string;
@@ -166,6 +183,26 @@ export type FollowupContext = {
     aiParse?: boolean;
   };
 };
+
+function readQuestionIdParam(route?: string): string | null {
+  const sources = [
+    route && route.includes('?') ? route.slice(route.indexOf('?')) : '',
+    typeof window !== 'undefined' ? window.location.search : '',
+    typeof window !== 'undefined' && window.location.hash.includes('?')
+      ? window.location.hash.slice(window.location.hash.indexOf('?'))
+      : '',
+  ];
+  for (const qs of sources) {
+    if (!qs) continue;
+    const id = new URLSearchParams(qs).get('questionId')?.trim();
+    if (id) return id;
+  }
+  return null;
+}
+
+function normalizePerson(value?: string | null): string {
+  return typeof value === 'string' ? value.trim().toLocaleLowerCase('ru') : '';
+}
 
 function isUnauthorized(error: unknown) {
   return typeof error === 'object' && error !== null && 'status' in error && error.status === 401;
@@ -506,11 +543,19 @@ function UnconfirmedGroup({
                 <UnconfirmedMeta>
                   {task.assignee || 'Без исполнителя'} · {formatDate(task.dueDate)} · {meetingLabel}
                 </UnconfirmedMeta>
+                {assignmentState === 'rejected' && task.rejectionReason && (
+                  <RejectionNote>Причина отказа: {task.rejectionReason}</RejectionNote>
+                )}
               </UnconfirmedMain>
               <UnconfirmedActions>
                 <TaskBoardLink taskId={task.id} context={context} isStand={isStand}>
                   {assignmentState === 'rejected' && canReassignRejected ? 'Переназначить' : 'К задаче'}
                 </TaskBoardLink>
+                {assignmentState === 'rejected' && canReassignRejected && context?.navigate && (
+                  <NavLink path={`/agendas/new?taskId=${encodeURIComponent(task.id)}`} context={context}>
+                    Вынести в повестку
+                  </NavLink>
+                )}
                 <SourceLink record={task} context={context} />
               </UnconfirmedActions>
             </UnconfirmedRow>
@@ -526,12 +571,15 @@ function TaskList({
   meetingTitles,
   context,
   isStand,
+  showAddToAgenda = false,
 }: {
   tasks: readonly Task[];
   meetingTitles: Map<string, string>;
   context?: FollowupContext;
   isStand?: boolean;
+  showAddToAgenda?: boolean;
 }) {
+  const canPlanAgenda = !context?.auth || context.auth.role === 'owner' || context.auth.role === 'lead';
   if (tasks.length === 0) return <EmptyText>Принятых поручений на эти даты нет.</EmptyText>;
   return (
     <ItemList>
@@ -551,6 +599,11 @@ function TaskList({
             <TaskBoardLink taskId={task.id} context={context} isStand={isStand}>
               Карточка на доске
             </TaskBoardLink>
+            {showAddToAgenda && canPlanAgenda && context?.navigate && (
+              <NavLink path={`/agendas/new?taskId=${encodeURIComponent(task.id)}`} context={context}>
+                Вынести в повестку
+              </NavLink>
+            )}
             <SourceLink record={task} context={context} />
           </ItemFoot>
         </TaskItem>
@@ -590,6 +643,7 @@ function FollowupView({
   const canEditQuestions = canManagePlan || context?.auth?.role === 'lead';
   const live = Boolean(services) || isStand;
 
+  const serverBilling = context?.embedded && context?.billing ? context.billing : null;
   const plan = useFollowupSelector(selectPlanId);
   const meetingSelection = useFollowupSelector(selectMeetingSelectionValue);
   const monetizationEnabled = useFollowupSelector(selectMonetizationEnabled);
@@ -598,7 +652,22 @@ function FollowupView({
   // Neither /runs nor listMeetings is a monthly usage counter.
   const hasUsage = explicitUsedRunsCount !== undefined
     && Number.isSafeInteger(explicitUsedRunsCount) && explicitUsedRunsCount >= 0;
-  const access = useFollowupSelector((state) => selectEntitlements(state, isStand));
+  const storeAccess = useFollowupSelector((state) => selectEntitlements(state, isStand));
+  const access = serverBilling
+    ? {
+        limit: serverBilling.monthlyRunsLimit,
+        used: serverBilling.monthlyRunsUsed,
+        remaining: Math.max(0, serverBilling.monthlyRunsLimit - serverBilling.monthlyRunsUsed),
+        teamOverview: serverBilling.plan === 'team',
+      }
+    : storeAccess;
+
+  const [assigneeFilter, setAssigneeFilter] = useState<'all' | 'mine' | string>('all');
+  const [horizon, setHorizon] = useState<FollowupHorizon>('7d');
+  const [answeringQuestionId, setAnsweringQuestionId] = useState<string | null>(null);
+  const [answerDraft, setAnswerDraft] = useState('');
+  const focusedQuestionId = readQuestionIdParam(context?.route);
+  const focusedQuestionRef = useRef<HTMLLIElement | null>(null);
 
   const [tasks, setTasks] = useState<readonly Task[]>(() =>
     services ? [] : standData ? standData.tasks : demoData.tasks,
@@ -748,9 +817,38 @@ function FollowupView({
         ? '__empty__'
         : effectiveSelection;
 
-  const scopedTasks = selectMeetingItems(tasks, meetingId);
+  const authUser = context?.auth?.user as { id?: string; name?: string } | undefined;
+  const currentUserId = typeof authUser?.id === 'string' ? authUser.id : undefined;
+  const currentUserName = (typeof authUser?.name === 'string' ? authUser.name : context?.actor) || undefined;
+
+  const assigneeChoices = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const task of tasks) {
+      if (task.archived) continue;
+      const name = task.assignee?.trim();
+      if (!name) continue;
+      const key = normalizePerson(name);
+      if (key && !map.has(key)) map.set(key, name);
+    }
+    return [...map.values()];
+  }, [tasks]);
+
+  const scopedTasksRaw = selectMeetingItems(tasks, meetingId);
+  const scopedTasks = useMemo(() => {
+    if (assigneeFilter === 'all') return scopedTasksRaw;
+    if (assigneeFilter === 'mine') {
+      return scopedTasksRaw.filter((t) =>
+        currentUserId
+          ? t.assigneeUserId === currentUserId || (Boolean(currentUserName) && normalizePerson(t.assignee) === normalizePerson(currentUserName))
+          : Boolean(currentUserName) && normalizePerson(t.assignee) === normalizePerson(currentUserName),
+      );
+    }
+    const target = normalizePerson(assigneeFilter);
+    return scopedTasksRaw.filter((t) => normalizePerson(t.assignee) === target);
+  }, [assigneeFilter, currentUserId, currentUserName, scopedTasksRaw]);
+
   const scopedQuestions = selectMeetingItems(questions, meetingId);
-  const followupSummary = getFollowup(scopedTasks, scopedQuestions, asOfDate);
+  const followupSummary = getFollowup(scopedTasks, scopedQuestions, asOfDate, horizon);
   const { overdue, upcoming, openQuestions, unconfirmed, pending, rejected } = followupSummary;
   const closedQuestions = scopedQuestions.filter((question) => question.status === 'closed');
 
@@ -805,6 +903,36 @@ function FollowupView({
       copyTimer.current = undefined;
     };
   }, []);
+
+  useEffect(() => {
+    if (!services?.getLatestDigest || isOfflineLocal || effectiveSelection === '') return;
+    let cancelled = false;
+    const reqScopeKey = scopeKey;
+    const reqMeetingId = effectiveSelection === 'all' ? null : effectiveSelection;
+    void services
+      .getLatestDigest(reqMeetingId)
+      .then((saved) => {
+        if (!cancelled && saved) {
+          setDigestEntry((prev) => (prev?.scopeKey === reqScopeKey ? prev : { scopeKey: reqScopeKey, digest: saved }));
+        }
+      })
+      .catch(() => {
+        // Restoring cached digest is optional; manual generation remains available.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [effectiveSelection, isOfflineLocal, scopeKey, services]);
+
+  useEffect(() => {
+    if (!focusedQuestionId || loading) return;
+    const node = focusedQuestionRef.current;
+    if (!node) return;
+    node.scrollIntoView?.({
+      block: 'center',
+      behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+    });
+  }, [focusedQuestionId, loading, openQuestions.length]);
 
   const visibleDigest = digestEntry?.scopeKey === scopeKey ? digestEntry.digest : null;
   const questionsById = useMemo(
@@ -899,12 +1027,23 @@ function FollowupView({
     return Boolean(onStandQuestionStatus && typeof question.revision === 'number');
   };
 
-  async function changeQuestionStatus(question: Question, status: QuestionStatus) {
+  async function changeQuestionStatus(question: Question, status: QuestionStatus, answer?: string) {
     if (!canToggleQuestion(question)) return;
+    const trimmedAnswer = answer?.trim();
     if (!live) {
       setQuestions((current) =>
-        current.map((item) => (item.id === question.id ? { ...item, status } : item)),
+        current.map((item) =>
+          item.id === question.id
+            ? {
+                ...item,
+                status,
+                ...(status === 'closed' && trimmedAnswer ? { answer: trimmedAnswer } : status === 'open' ? { answer: undefined } : {}),
+              }
+            : item,
+        ),
       );
+      setAnsweringQuestionId(null);
+      setAnswerDraft('');
       return;
     }
     const writer = services ? services.setQuestionStatus : onStandQuestionStatus;
@@ -919,10 +1058,13 @@ function FollowupView({
         expectedRevision: question.revision ?? 1,
         requestId: newRequestId(),
         status,
+        ...(status === 'closed' && trimmedAnswer ? { answer: trimmedAnswer } : {}),
       });
       if (services && !liveActive.current) return;
       if (services) loadSeq.current++;
       setQuestions((current) => current.map((item) => (item.id === updated.id ? updated : item)));
+      setAnsweringQuestionId(null);
+      setAnswerDraft('');
       onStandQuestionUpdated?.(updated);
     } catch (error) {
       if (services && !liveActive.current) return;
@@ -963,8 +1105,21 @@ function FollowupView({
       ? null
       : `Тестовые данные · ${timeZone} · Статусы вопросов сохраняются в этом браузере для этого адреса. После обновления тариф возвращается к Team, область — ко всем встречам.`;
 
-  const showPlanChooser = monetizationEnabled && !isStand && canManagePlan;
-  const effectivePlan: DemoPlan = !monetizationEnabled || isStand ? 'team' : plan;
+  const showPlanChooser = !serverBilling && monetizationEnabled && !isStand && canManagePlan;
+  const showDemoTariffCard = !serverBilling && monetizationEnabled;
+  const effectivePlan: DemoPlan = serverBilling
+    ? serverBilling.plan
+    : !monetizationEnabled || isStand
+      ? 'team'
+      : plan;
+  const horizonKpiLabel =
+    horizon === 'today'
+      ? 'На сегодня'
+      : horizon === '14d'
+        ? 'Ближайшие 14\u00a0дней'
+        : horizon === 'all'
+          ? 'Все предстоящие'
+          : 'Ближайшие 7\u00a0дней';
   return (
     <FollowupRoot
       as={context?.embedded ? 'section' : 'main'}
@@ -1049,13 +1204,54 @@ function FollowupView({
             >
               Обновить сводку
             </Button>
-          ) : monetizationEnabled ? (
+          ) : serverBilling && serverBilling.plan === 'free' ? (
+            <PlanUpgradeBanner role="note">
+              <span>
+                Тариф Free: обзор одной встречи. Общая сводка по всем встречам команды доступна на тарифе Team.
+              </span>
+              {canManagePlan && context?.navigate && (
+                <Button type="button" variant="secondary" size="sm" onClick={() => context.navigate?.('/team')}>
+                  Настроить тариф
+                </Button>
+              )}
+            </PlanUpgradeBanner>
+          ) : !serverBilling && monetizationEnabled ? (
             <ControlHint>
               {access.teamOverview
                 ? 'Демонстрация Team: общий обзор сроков, ожидающих ответа и вопросов по всем встречам.'
                 : 'Демонстрация Free: обзор одной выбранной встречи. Общий список сроков и ожидающих ответа доступен в Team.'}
             </ControlHint>
           ) : null}
+          {assigneeChoices.length > 0 && (
+            <FilterPillsRow role="group" aria-label="Фильтр по исполнителю" style={{ gridColumn: '1 / -1' }}>
+              <ButtonBase
+                type="button"
+                aria-pressed={assigneeFilter === 'all'}
+                onClick={() => setAssigneeFilter('all')}
+              >
+                Все исполнители
+              </ButtonBase>
+              {(currentUserId || currentUserName) && (
+                <ButtonBase
+                  type="button"
+                  aria-pressed={assigneeFilter === 'mine'}
+                  onClick={() => setAssigneeFilter('mine')}
+                >
+                  Мои
+                </ButtonBase>
+              )}
+              {assigneeChoices.map((name) => (
+                <ButtonBase
+                  key={name}
+                  type="button"
+                  aria-pressed={assigneeFilter === name}
+                  onClick={() => setAssigneeFilter(name)}
+                >
+                  {name}
+                </ButtonBase>
+              ))}
+            </FilterPillsRow>
+          )}
         </ControlPanel>
         {loading ? (
           <FollowupSkeleton />
@@ -1066,7 +1262,7 @@ function FollowupView({
                 { id: 'overdue', label: 'Просрочено', count: overdue.length,
                   tone: overdue.length ? 'danger' : 'default',
                   icon: 'M12 3a9 9 0 1 0 .01 0M12 7v5l3 2M4 3l-2 2M20 3l2 2' },
-                { id: 'upcoming', label: 'Ближайшие 7 дней', count: upcoming.length,
+                { id: 'upcoming', label: horizonKpiLabel, count: upcoming.length,
                   tone: 'pine', icon: 'M4 5h16v16H4zM8 3v4m8-4v4M4 10h16M8 15l3 3 5-5' },
                 { id: 'questions', label: 'Открытые вопросы', count: openQuestions.length,
                   tone: openQuestions.length ? 'warn' : 'default',
@@ -1194,14 +1390,32 @@ function FollowupView({
                     meetingTitles={meetingTitles}
                     context={context}
                     isStand={isStand}
+                    showAddToAgenda
                   />
                 </SectionCard>
                 <SectionCard id="rf-upcoming" tabIndex={-1} aria-labelledby="rf-upcoming-title">
                   <SectionHead>
                     <SectionTitle id="rf-upcoming-title">Ближайшие сроки</SectionTitle>
+                    <FilterPillsRow role="group" aria-label="Горизонт сроков">
+                      {([
+                        ['today', 'Сегодня'],
+                        ['7d', '7 дней'],
+                        ['14d', '14 дней'],
+                        ['all', 'Все'],
+                      ] as const).map(([key, label]) => (
+                        <ButtonBase
+                          key={key}
+                          type="button"
+                          aria-pressed={horizon === key}
+                          onClick={() => setHorizon(key)}
+                        >
+                          {label}
+                        </ButtonBase>
+                      ))}
+                    </FilterPillsRow>
                   </SectionHead>
                   <DeadlineCalendar
-                    key={`${asOfDate}/${effectivePlan}/${effectiveSelection}`}
+                    key={`${asOfDate}/${effectivePlan}/${effectiveSelection}/${horizon}`}
                     asOfDate={asOfDate}
                     tasks={upcoming}
                   >
@@ -1225,39 +1439,105 @@ function FollowupView({
                     <EmptyText>Открытых вопросов в выбранной области нет.</EmptyText>
                   )}
                   <ItemList>
-                    {openQuestions.map((question) => (
-                      <QuestionItem key={question.id}>
-                        <ItemHeading>
-                          <ItemTitle>{question.text}</ItemTitle>
-                          <Badge $tone="wait">Открыт</Badge>
-                        </ItemHeading>
-                        <MetaText>
-                          Встреча:{' '}
-                          {question.meetingTitle ||
-                            meetingTitles.get(question.meetingId) ||
-                            question.meetingId}
-                        </MetaText>
-                        <ItemFoot>
-                          {canToggleQuestion(question) && (
-                            <Button
-                              type="button"
-                              className="rf-button"
-                              disabled={busyQuestionId === question.id}
-                              aria-label={`Закрыть вопрос: ${question.text}`}
-                              onClick={() => void changeQuestionStatus(question, 'closed')}
+                    {openQuestions.map((question) => {
+                      const isFocused = focusedQuestionId === question.id;
+                      const isAnswering = answeringQuestionId === question.id;
+                      return (
+                        <QuestionItem
+                          key={question.id}
+                          ref={isFocused ? focusedQuestionRef : undefined}
+                          data-focused={isFocused ? 'true' : undefined}
+                          style={isFocused ? { borderColor: '#2b7548', boxShadow: '0 0 0 2px rgba(43, 117, 72, 0.22)' } : undefined}
+                        >
+                          <ItemHeading>
+                            <ItemTitle>{question.text}</ItemTitle>
+                            <Badge $tone="wait">Открыт</Badge>
+                          </ItemHeading>
+                          <MetaText>
+                            Встреча:{' '}
+                            {question.meetingTitle ||
+                              meetingTitles.get(question.meetingId) ||
+                              question.meetingId}
+                          </MetaText>
+                          {isAnswering && (
+                            <AnswerForm
+                              onSubmit={(event) => {
+                                event.preventDefault();
+                                void changeQuestionStatus(question, 'closed', answerDraft);
+                              }}
                             >
-                              Закрыть
-                            </Button>
+                              <TextField
+                                label="Ответ или итог решения"
+                                placeholder="Например, перенесли запуск на 25 декабря"
+                                maxLength={2000}
+                                disabled={busyQuestionId === question.id}
+                                value={answerDraft}
+                                onValueChange={setAnswerDraft}
+                              />
+                              <AnswerFormActions>
+                                <Button
+                                  type="submit"
+                                  className="rf-button"
+                                  size="sm"
+                                  disabled={busyQuestionId === question.id}
+                                >
+                                  Сохранить и закрыть
+                                </Button>
+                                <Button
+                                  type="button"
+                                  className="rf-button"
+                                  variant="secondary"
+                                  size="sm"
+                                  disabled={busyQuestionId === question.id}
+                                  onClick={() => {
+                                    setAnsweringQuestionId(null);
+                                    setAnswerDraft('');
+                                  }}
+                                >
+                                  Отмена
+                                </Button>
+                              </AnswerFormActions>
+                            </AnswerForm>
                           )}
-                          <SourceLink record={question} context={context} />
-                          {canEditQuestions && context?.navigate && (
-                            <NavLink path={`/agendas/new?questionId=${encodeURIComponent(question.id)}`} context={context}>
-                              В повестку
-                            </NavLink>
-                          )}
-                        </ItemFoot>
-                      </QuestionItem>
-                    ))}
+                          <ItemFoot>
+                            {canToggleQuestion(question) && (
+                              <>
+                                <Button
+                                  type="button"
+                                  className="rf-button"
+                                  disabled={busyQuestionId === question.id}
+                                  aria-label={`Закрыть вопрос: ${question.text}`}
+                                  onClick={() => void changeQuestionStatus(question, 'closed', isAnswering ? answerDraft : undefined)}
+                                >
+                                  Закрыть
+                                </Button>
+                                {!isAnswering && (
+                                  <Button
+                                    type="button"
+                                    className="rf-button"
+                                    variant="ghost"
+                                    size="sm"
+                                    disabled={busyQuestionId === question.id}
+                                    onClick={() => {
+                                      setAnsweringQuestionId(question.id);
+                                      setAnswerDraft('');
+                                    }}
+                                  >
+                                    С ответом
+                                  </Button>
+                                )}
+                              </>
+                            )}
+                            <SourceLink record={question} context={context} />
+                            {canEditQuestions && context?.navigate && (
+                              <NavLink path={`/agendas/new?questionId=${encodeURIComponent(question.id)}`} context={context}>
+                                В повестку
+                              </NavLink>
+                            )}
+                          </ItemFoot>
+                        </QuestionItem>
+                      );
+                    })}
                   </ItemList>
                   {closedQuestions.length > 0 && (
                     <Disclosure className="rf-closed" summary={`Закрытые вопросы (${closedQuestions.length})`}>
@@ -1274,6 +1554,11 @@ function FollowupView({
                                 meetingTitles.get(question.meetingId) ||
                                 question.meetingId}
                             </MetaText>
+                            {question.answer && (
+                              <AnswerNote>
+                                <strong>Ответ:</strong> {question.answer}
+                              </AnswerNote>
+                            )}
                             <ItemFoot>
                               {canToggleQuestion(question) && (
                                 <Button
@@ -1295,7 +1580,7 @@ function FollowupView({
                     </Disclosure>
                   )}
                 </SectionCard>
-                {monetizationEnabled && (
+                {showDemoTariffCard && (
                   <TariffCard aria-labelledby="rf-plan-title">
                     <SectionHead>
                       <SectionTitle id="rf-plan-title">
