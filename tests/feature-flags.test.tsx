@@ -10,6 +10,34 @@ afterEach(() => {
   delete window.System;
 });
 
+test.each([
+  ['owner', false, false],
+  ['lead', false, false],
+  ['member', true, false],
+  ['viewer', true, false],
+  ['lead', true, true],
+] as const)('повестка для роли %s при agenda=%s', async (role, agenda, allowed) => {
+  const task = { meetingId: 'm1', dueDate: '2026-12-10', status: 'todo', assignee: 'Анна' };
+  const services = {
+    listTasks: jest.fn().mockResolvedValue([
+      { ...task, id: 'a', title: 'Смета', assignmentState: 'accepted' },
+      { ...task, id: 'b', title: 'Договор', assignmentState: 'rejected' },
+    ]),
+    listQuestions: jest.fn().mockResolvedValue([
+      { id: 'q', meetingId: 'm1', text: 'Когда релиз?', status: 'open' },
+    ]),
+    setQuestionStatus: jest.fn(),
+  };
+  render(<Screen context={{
+    services, embedded: true, navigate: jest.fn(), auth: { role }, flags: { agenda }, asOfDate: '2026-12-11',
+  }} />);
+
+  expect(await screen.findByText('Когда релиз?')).toBeVisible();
+  expect(screen.getByText('Смета')).toBeVisible();
+  expect(screen.getByText('Договор')).toBeVisible();
+  expect(screen.queryAllByRole('link', { name: /в повестку/i })).toHaveLength(allowed ? 3 : 0);
+});
+
 describe('Monetization feature flag', () => {
   test('при monetizationEnabled={false} скрывает выбор тарифа и карточку квоты, сохраняя всю сводку команды', async () => {
     const user = userEvent.setup();

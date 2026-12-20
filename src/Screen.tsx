@@ -181,6 +181,7 @@ export type FollowupContext = {
   flags?: {
     monetization?: boolean;
     aiParse?: boolean;
+    agenda?: boolean;
   };
 };
 
@@ -551,7 +552,7 @@ function UnconfirmedGroup({
                 <TaskBoardLink taskId={task.id} context={context} isStand={isStand}>
                   {assignmentState === 'rejected' && canReassignRejected ? 'Переназначить' : 'К задаче'}
                 </TaskBoardLink>
-                {assignmentState === 'rejected' && canReassignRejected && context?.navigate && (
+                {assignmentState === 'rejected' && canReassignRejected && context?.flags?.agenda !== false && context?.navigate && (
                   <NavLink path={`/agendas/new?taskId=${encodeURIComponent(task.id)}`} context={context}>
                     Вынести в повестку
                   </NavLink>
@@ -599,7 +600,7 @@ function TaskList({
             <TaskBoardLink taskId={task.id} context={context} isStand={isStand}>
               Карточка на доске
             </TaskBoardLink>
-            {showAddToAgenda && canPlanAgenda && context?.navigate && (
+            {showAddToAgenda && canPlanAgenda && context?.flags?.agenda !== false && context?.navigate && (
               <NavLink path={`/agendas/new?taskId=${encodeURIComponent(task.id)}`} context={context}>
                 Вынести в повестку
               </NavLink>
@@ -640,6 +641,8 @@ function FollowupView({
   const onUnauthorized = context?.onUnauthorized;
   const sandbox = Boolean(context?.sandbox);
   const canManagePlan = !context?.auth || context.auth.role === 'owner';
+  const agendaEnabled = context?.flags?.agenda !== false;
+  const canUseAgenda = agendaEnabled && (!context?.auth || context.auth.role === 'owner' || context.auth.role === 'lead');
   const canEditQuestions = canManagePlan || context?.auth?.role === 'lead';
   const live = Boolean(services) || isStand;
 
@@ -1502,15 +1505,15 @@ function FollowupView({
                           <ItemFoot>
                             {canToggleQuestion(question) && (
                               <>
-                                <Button
+                                {!isAnswering && <Button
                                   type="button"
                                   className="rf-button"
                                   disabled={busyQuestionId === question.id}
                                   aria-label={`Закрыть вопрос: ${question.text}`}
-                                  onClick={() => void changeQuestionStatus(question, 'closed', isAnswering ? answerDraft : undefined)}
+                                  onClick={() => void changeQuestionStatus(question, 'closed')}
                                 >
                                   Закрыть
-                                </Button>
+                                </Button>}
                                 {!isAnswering && (
                                   <Button
                                     type="button"
@@ -1529,7 +1532,7 @@ function FollowupView({
                               </>
                             )}
                             <SourceLink record={question} context={context} />
-                            {canEditQuestions && context?.navigate && (
+                            {canUseAgenda && context?.navigate && (
                               <NavLink path={`/agendas/new?questionId=${encodeURIComponent(question.id)}`} context={context}>
                                 В повестку
                               </NavLink>

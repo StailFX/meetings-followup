@@ -152,8 +152,8 @@ test('в живом режиме с пустыми встречами Free не 
   };
   render(<Screen context={{ basePath: '/', navigate, services: liveServices, asOfDate: '2026-12-11', embedded: true }} />);
   expect(await screen.findByText('Смета')).toBeVisible();
-  const sourceLinks = screen.getAllByRole('link', { name: 'К цитате ↗' });
-  await user.click(sourceLinks[0]);
+  const overdue = screen.getByRole('region', { name: 'Просрочено' });
+  await user.click(within(overdue).getByRole('link', { name: 'К цитате ↗' }));
   expect(navigate).toHaveBeenCalledWith('/sources/m1/segments/s1');
   await user.click(screen.getByRole('link', { name: 'Карточка на доске' }));
   expect(navigate).toHaveBeenCalledWith('/board/tasks/t1');
@@ -754,10 +754,11 @@ test('горизонт сроков, фильтр по исполнителю, �
   expect(screen.queryByText('Задача через 10 дней')).not.toBeInTheDocument();
 
   // Вынести в повестку from overdue and rejected tasks
-  const agendaLinks = screen.getAllByRole('link', { name: 'Вынести в повестку' });
-  expect(agendaLinks.length).toBeGreaterThanOrEqual(2);
-  await user.click(agendaLinks[0]);
-  expect(navigate).toHaveBeenCalledWith(expect.stringMatching(/^\/agendas\/new\?taskId=(t-rej|t-over)$/));
+  for (const [name, id] of [['Просрочено', 't-over'], ['Без подтверждения', 't-rej']] as const) {
+    const section = screen.getByRole('region', { name });
+    await user.click(within(section).getByRole('link', { name: 'Вынести в повестку' }));
+    expect(navigate).toHaveBeenLastCalledWith(`/agendas/new?taskId=${id}`);
+  }
 
   // Filter by "Мои" (Анна) hides Борис's rejected task
   await user.click(screen.getByRole('button', { name: 'Мои' }));
@@ -862,9 +863,18 @@ test('закрытие вопроса с ответом, автозагрузк�
 
   // Close question with answer
   await user.click(screen.getByRole('button', { name: 'С ответом' }));
+  const close = { name: 'Закрыть вопрос: Когда фиксируем релиз?' };
+  expect(screen.queryByRole('button', close)).not.toBeInTheDocument();
+  await user.type(screen.getByLabelText('Ответ или итог решения'), 'Черновик');
+  await user.click(screen.getByRole('button', { name: 'Отмена' }));
+  expect(liveServices.setQuestionStatus).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', close)).toBeEnabled();
+  await user.click(screen.getByRole('button', { name: 'С ответом' }));
+  expect(screen.getByLabelText('Ответ или итог решения')).toHaveValue('');
   await user.type(screen.getByLabelText('Ответ или итог решения'), 'Релиз перенесён на понедельник');
   await user.click(screen.getByRole('button', { name: 'Сохранить и закрыть' }));
 
+  expect(liveServices.setQuestionStatus).toHaveBeenCalledTimes(1);
   expect(liveServices.setQuestionStatus).toHaveBeenCalledWith(
     expect.objectContaining({
       questionId: 'q-focus',
