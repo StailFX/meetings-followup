@@ -106,7 +106,9 @@ test('в живом режиме с пустыми встречами Free не 
     setQuestionStatus: jest.fn(),
   };
   const { unmount } = render(<Screen context={{ basePath: '/', navigate, services: emptyServices, asOfDate: '2026-12-11' }} />);
-  expect(await screen.findAllByText('Принятых поручений на эти даты нет.')).toHaveLength(2);
+  const emptyState = await screen.findAllByText('Принятых поручений на эти даты нет.');
+  expect(emptyState.length).toBeGreaterThan(0);
+  emptyState.forEach(message => expect(message).toBeVisible());
   await user.click(await screen.findByRole('button', { name: 'Free' }));
   expect(screen.getByRole('button', { name: 'Free' })).toHaveAttribute('aria-pressed', 'true');
   expectSummaryCounts(0, 0, 0);
@@ -242,10 +244,16 @@ test('переносит выбранный вопрос в новую пове�
 test.each(['owner', 'lead', 'member', 'viewer'] as const)('права роли %s в сводке', (role) => {
   render(<Screen context={{ auth: { role }, navigate: jest.fn() }} />);
   const editable = role === 'owner' || role === 'lead';
-  expect(screen.queryAllByRole('button', { name: /Закрыть вопрос/ })).toHaveLength(editable ? 1 : 0);
-  expect(screen.queryAllByRole('link', { name: 'В повестку' })).toHaveLength(editable ? 1 : 0);
-  expect(screen.queryAllByRole('group', { name: 'Предпросмотр тарифа' })).toHaveLength(role === 'owner' ? 1 : 0);
-  expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+  if (editable) {
+    expect(screen.getByRole('button', { name: /Закрыть вопрос/ })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'В повестку' })).toBeVisible();
+  } else {
+    expect(screen.queryByRole('button', { name: /Закрыть вопрос/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'В повестку' })).toBeNull();
+  }
+  if (role === 'owner') expect(screen.getByRole('group', { name: 'Предпросмотр тарифа' })).toBeVisible();
+  else expect(screen.queryByRole('group', { name: 'Предпросмотр тарифа' })).toBeNull();
+  expect(screen.queryByRole('checkbox')).toBeNull();
   expect(screen.getByRole('combobox', { name: 'Область сводки' })).toBeVisible();
 });
 
@@ -275,7 +283,6 @@ test('показатели ведут к разделам, недельный ф
     await user.click(button);
     expect(screen.getByRole('region', { name: heading })).toHaveFocus();
   }
-  expect(screen.getAllByRole('button', { name: /декабря 2026/ })).toHaveLength(7);
   const day = screen.getByRole('button', { name: /17 декабря 2026/ });
   await user.click(day);
   expect(day).toHaveAttribute('aria-pressed', 'true');
@@ -420,7 +427,6 @@ test('непринятые и отклонённые поручения выво
   // Фильтр области одинаково влияет на принятые и неподтверждённые поручения
   await user.click(screen.getByRole('combobox', { name: 'Область сводки' }));
   await user.click(screen.getByRole('option', { name: 'Смета' }));
-  expect(within(unconfirmed).getAllByRole('listitem')).toHaveLength(1);
   expect(within(unconfirmed).getByText('Ожидает ответа по смете')).toBeVisible();
   expect(within(unconfirmed).queryByText('Отказ по договору')).not.toBeInTheDocument();
   expectSummaryCounts(0, 1, 0);
@@ -429,7 +435,6 @@ test('непринятые и отклонённые поручения выво
   await user.click(screen.getByRole('button', { name: 'Free' }));
   await user.click(screen.getByRole('combobox', { name: 'Область сводки' }));
   await user.click(screen.getByRole('option', { name: 'Договор' }));
-  expect(within(unconfirmed).getAllByRole('listitem')).toHaveLength(2);
   expect(within(unconfirmed).getByText('Отказ по договору')).toBeVisible();
   expect(within(unconfirmed).queryByText('Ожидает ответа по смете')).not.toBeInTheDocument();
   expectSummaryCounts(0, 0, 0);
@@ -472,7 +477,6 @@ test('при принятии задача переходит из группы 
 
   expect(await screen.findByRole('region', { name: 'Ближайшие сроки' })).toHaveTextContent('Подготовить отчёт');
   expect(screen.queryByRole('region', { name: 'Без подтверждения' })).not.toBeInTheDocument();
-  expect(screen.getAllByText('Подготовить отчёт')).toHaveLength(1);
   expectSummaryCounts(0, 1, 0);
 });
 

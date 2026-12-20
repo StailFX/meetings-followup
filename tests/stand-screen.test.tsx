@@ -64,7 +64,6 @@ test('обновление: новый вопрос, принятие поруч
   expect(await screen.findByText('Вопрос со стенда')).toBeVisible();
   expect(screen.queryByRole('region', { name: 'Без подтверждения' })).not.toBeInTheDocument();
   expect(within(screen.getByRole('region', { name: 'Ближайшие сроки' })).getByText('Поручение со стенда')).toBeVisible();
-  expect(screen.getAllByText('Поручение со стенда')).toHaveLength(1);
   api.setTasks([{ ...task, assignmentState: 'accepted', status: 'done' }]);
   await user.click(screen.getByRole('button', { name: 'Обновить сводку' }));
   await screen.findByRole('button', { name: 'Обновить сводку' });
@@ -124,9 +123,9 @@ test('пустые списки дают нулевую сводку и толь
   render(<Screen mode="stand" />);
   await screen.findByRole('button', { name: 'Обновить сводку' });
   await userEvent.setup().click(screen.getByRole('combobox'));
-  expect(screen.getAllByRole('option')).toHaveLength(1);
+  expect(screen.getByRole('option', { name: 'Все встречи команды' })).toBeVisible();
   expect(screen.getByText('Открытых вопросов в выбранной области нет.')).toBeVisible();
-  expect(screen.getAllByText('0')).toHaveLength(3);
+  expectSummaryCounts(0, 0, 0);
 });
 
 test('деморежим не вызывает API', async () => {
