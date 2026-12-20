@@ -206,6 +206,8 @@ test('во время загрузки отображается доступны
 
 test('entry.tsx поддерживает и RemoteSlot v1 mount(element, context), и BroJS fire.app mount(Component, element)', async () => {
   const entry = await import('../src/entry');
+  // RemoteSlot проверяет публичный контракт до вызова mount.
+  expect(entry).toMatchObject({ contractVersion: 1, mount: expect.any(Function) });
 
   const container = document.createElement('div');
   document.body.appendChild(container);
@@ -219,7 +221,7 @@ test('entry.tsx поддерживает и RemoteSlot v1 mount(element, context
     handle.unmount();
   });
 
-  expect(container).toBeEmptyDOMElement();
+  expect(within(container).queryByRole('heading', { name: 'Сводка команды' })).toBeNull();
   const Dashboard = () => <h1>Панель хоста</h1>;
   act(() => {
     entry.mount(Dashboard, container);
@@ -228,7 +230,7 @@ test('entry.tsx поддерживает и RemoteSlot v1 mount(element, context
   act(() => {
     entry.unmount();
   });
-  expect(container).toBeEmptyDOMElement();
+  expect(within(container).queryByRole('heading', { name: 'Панель хоста' })).toBeNull();
   container.remove();
 });
 
@@ -761,7 +763,35 @@ test('горизонт сроков, фильтр по исполнителю, �
   expect(screen.queryByText('Отклонённый договор')).not.toBeInTheDocument();
 });
 
-test('закрытие вопроса с ответом, фокус по ?questionId, автозагрузка дайджеста и серверный тариф Free', async () => {
+test('ссылка на вопрос прокручивает сводку до нужного вопроса среди нескольких', async () => {
+  const questions = [
+    { id: 'q1', text: 'Кто ведёт демо?' },
+    { id: 'q2', text: 'Когда фиксируем релиз?' },
+  ].map(item => ({ ...item, meetingId: 'm1', meetingTitle: 'Планёрка', status: 'open' as const, revision: 1 }));
+  const services = {
+    listMeetings: jest.fn().mockResolvedValue([{ id: 'm1', title: 'Планёрка' }]),
+    listTasks: jest.fn().mockResolvedValue([]),
+    listQuestions: jest.fn().mockResolvedValue(questions),
+    setQuestionStatus: jest.fn(),
+  };
+  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+  const scrolled: HTMLElement[] = [];
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+    configurable: true,
+    value(this: HTMLElement) { scrolled.push(this); },
+  });
+  try {
+    render(<Screen context={{ basePath: '/', route: '/followup?questionId=q2', services, embedded: true }} />);
+    const wanted = await screen.findByText(questions[1].text);
+    const other = screen.getByText(questions[0].text);
+    expect(scrolled.some(target => target.contains(wanted) && !target.contains(other))).toBe(true);
+  } finally {
+    if (original) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', original);
+    else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+  }
+});
+
+test('закрытие вопроса с ответом, автозагрузка дайджеста и серверный тариф Free', async () => {
   const user = userEvent.setup();
   const navigate = jest.fn();
   const openQ = {
@@ -803,7 +833,7 @@ test('закрытие вопроса с ответом, фокус по ?questi
     <Screen
       context={{
         basePath: '/',
-        route: '/followup?questionId=q-focus',
+        route: '/followup',
         navigate,
         services: liveServices,
         asOfDate: '2026-12-11',

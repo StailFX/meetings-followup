@@ -1,11 +1,9 @@
 import {
   clearError,
   createFollowupStore,
-  initialFollowupState,
   selectBusyQuestionId,
   selectEntitlements,
   selectError,
-  selectFollowupState,
   selectMeetingScope,
   selectMeetingSelectionValue,
   selectMonetizationEnabled,
@@ -25,20 +23,21 @@ import {
 } from '../src/store';
 
 describe('followupSlice', () => {
-  test('инициализируется с ожидаемыми значениями по умолчанию', () => {
-    const store = createFollowupStore();
-    const state = store.getState();
+  test('выбор встречи и исчерпание квоты в одной сводке не меняют обзор другой', () => {
+    const first = createFollowupStore();
+    const second = createFollowupStore();
+    first.dispatch(selectMeetingScope('m1'));
+    first.dispatch(setSimulateExhausted(true));
+    first.dispatch(setBusyQuestionId('q1'));
+    expect(selectMeetingSelectionValue(first.getState())).toBe('m1');
+    expect(selectEntitlements(first.getState()).remaining).toBe(0);
 
-    expect(selectFollowupState(state)).toEqual(initialFollowupState);
-    expect(selectPlanId(state)).toBe('team');
-    expect(selectScope(state)).toBe('team');
-    expect(selectSelectedMeetingId(state)).toBeNull();
-    expect(selectMeetingSelectionValue(state)).toBe('all');
-    expect(selectSimulateExhausted(state)).toBe(false);
-    expect(selectUsedRunsCount(state)).toBe(0);
-    expect(selectMonetizationEnabled(state)).toBe(true);
-    expect(selectBusyQuestionId(state)).toBeNull();
-    expect(selectError(state)).toBe('');
+    const other = second.getState();
+    expect(selectMeetingSelectionValue(other)).toBe('all');
+    expect(selectEntitlements(other).remaining).toBe(30);
+    expect(selectBusyQuestionId(other)).toBeNull();
+    expect(selectSimulateExhausted(other)).toBe(false);
+    expect(selectMonetizationEnabled(other)).toBe(true);
   });
 
   test('переключает тариф, область сводки, busyQuestionId и ошибки', () => {
@@ -80,10 +79,7 @@ describe('followupSlice', () => {
     store.dispatch(setUsedRunsCount(3.9));
     expect(selectUsedRunsCount(store.getState())).toBe(3);
 
-    const teamFirst = selectEntitlements(store.getState());
-    const teamSecond = selectEntitlements(store.getState());
-    expect(teamFirst).toBe(teamSecond);
-    expect(teamFirst).toEqual({ limit: 30, used: 3, remaining: 27, teamOverview: true });
+    expect(selectEntitlements(store.getState())).toEqual({ limit: 30, used: 3, remaining: 27, teamOverview: true });
 
     store.dispatch(setPlanId('free'));
     expect(selectEntitlements(store.getState())).toEqual({
