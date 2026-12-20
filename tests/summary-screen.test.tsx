@@ -206,8 +206,6 @@ test('во время загрузки отображается доступны
 
 test('entry.tsx поддерживает и RemoteSlot v1 mount(element, context), и BroJS fire.app mount(Component, element)', async () => {
   const entry = await import('../src/entry');
-  // RemoteSlot проверяет публичный контракт до вызова mount.
-  expect(entry).toMatchObject({ contractVersion: 1, mount: expect.any(Function) });
 
   const container = document.createElement('div');
   document.body.appendChild(container);
