@@ -35,6 +35,12 @@ export const followupGlobalStyles = (embedded = false) => css`
     box-sizing: border-box;
   }
 
+  ${embedded && css`
+    .rf-embedded [id^='rf-']:focus {
+      scroll-margin-top: 0;
+    }
+  `}
+
   :where(.rf-screen) :where(h1, h2, h3, p) {
     margin: 0;
   }
@@ -540,7 +546,7 @@ export const DigestActions = styled.div`
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 8px 10px;
   min-width: 0;
   max-width: 100%;
 
