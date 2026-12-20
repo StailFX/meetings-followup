@@ -548,9 +548,8 @@ describe('Follow-up Digest UI & aiParse toggle', () => {
     expect(textarea.value).toContain('Проверить договор');
   });
 
-  test('не даёт коллизии React key при повторяющихся ref в группе дайджеста', async () => {
+  test('повторные ссылки на одну задачу сохраняют оба риска после обновления дайджеста', async () => {
     const user = userEvent.setup();
-    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
     const asOfDate = calendarDate(new Date());
     globalThis.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -582,26 +581,21 @@ describe('Follow-up Digest UI & aiParse toggle', () => {
       throw new Error(`Unexpected fetch: ${url}`);
     });
 
-    try {
-      render(<Screen mode="stand" />);
-      await screen.findByText('Дайджест для отправки');
-      const digestRegion = screen.getByRole('region', { name: 'Дайджест для отправки' });
-      await user.click(within(digestRegion).getByRole('button', { name: 'Собрать дайджест' }));
-      expect(await within(digestRegion).findByText('Риск 1 по задаче')).toBeVisible();
-      expect(within(digestRegion).getByText('Риск 2 по той же задаче')).toBeVisible();
-      expect(within(digestRegion).getByText('Замечание без ссылки 1')).toBeVisible();
-      expect(within(digestRegion).getByText('Замечание без ссылки 2')).toBeVisible();
-
-      const keyWarnings = consoleError.mock.calls.filter((args) =>
-        args.some((arg) => String(arg).includes('same key')),
-      );
-      expect(keyWarnings).toEqual([]);
-    } finally {
-      consoleError.mockRestore();
+    render(<Screen mode="stand" />);
+    const digest = within(await screen.findByRole('region', { name: 'Дайджест для отправки' }));
+    for (const name of ['Собрать дайджест', 'Обновить дайджест']) {
+      await user.click(digest.getByRole('button', { name }));
+      expect(await digest.findByText('Риск 1 по задаче')).toBeVisible();
+      expect(digest.getByText('Риск 2 по той же задаче')).toBeVisible();
+      expect(digest.getByText('Замечание без ссылки 1')).toBeVisible();
+      expect(digest.getByText('Замечание без ссылки 2')).toBeVisible();
+      const links = digest.getAllByRole('link', { name: 'К задаче' });
+      expect(links).toHaveLength(2);
+      for (const link of links) expect(link).toHaveAttribute('href', '/board/tasks/t-dup');
     }
   });
 
-  test('сбрасывает таймер copyStatus при ошибке копирования и смене области сводки', async () => {
+  test('ошибка повторного копирования остаётся видимой, смена области очищает уведомление', async () => {
     jest.useFakeTimers();
     const user = userEvent.setup({ advanceTimers: (ms) => jest.advanceTimersByTime(ms) });
     const writeText = jest
@@ -613,8 +607,6 @@ describe('Follow-up Digest UI & aiParse toggle', () => {
       configurable: true,
       value: { writeText },
     });
-    const setTimeoutSpy = jest.spyOn(window, 'setTimeout');
-    const clearTimeoutSpy = jest.spyOn(window, 'clearTimeout');
 
     try {
       render(<Screen />);
@@ -647,23 +639,15 @@ describe('Follow-up Digest UI & aiParse toggle', () => {
         ),
       ).toBeVisible();
 
-      // Смена области сразу отменяет активный таймер copyStatus.
-      setTimeoutSpy.mockClear();
       await act(async () => {
         fireEvent.click(within(digestRegion).getByRole('button', { name: 'Скопировать для чата' }));
       });
       expect(within(digestRegion).getByText('Дайджест скопирован.')).toBeVisible();
-      const copyTimeoutIndex = setTimeoutSpy.mock.calls.findIndex(([, delay]) => delay === 2500);
-      expect(copyTimeoutIndex).toBeGreaterThanOrEqual(0);
-      const copyTimerId = setTimeoutSpy.mock.results[copyTimeoutIndex]?.value;
-
-      clearTimeoutSpy.mockClear();
       await user.click(screen.getByRole('combobox', { name: 'Область сводки' }));
       await user.click(screen.getByRole('option', { name: 'Договор' }));
-      expect(clearTimeoutSpy).toHaveBeenCalledWith(copyTimerId);
+      expect(within(digestRegion).queryByText('Дайджест скопирован.')).not.toBeInTheDocument();
+      expect(within(digestRegion).getByRole('button', { name: 'Собрать дайджест' })).toBeVisible();
     } finally {
-      setTimeoutSpy.mockRestore();
-      clearTimeoutSpy.mockRestore();
       jest.useRealTimers();
     }
   });

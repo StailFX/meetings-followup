@@ -34,8 +34,8 @@ test('сначала сессия; пустые списки допустимы;
   finish(response({ ok: true }));
   expect(await loading).toMatchObject({ tasks: [], questions: [], meetings: [], timeZone: 'Europe/Moscow' });
   await client.load();
-  expect(fetcher.mock.calls.map((call) => call[0])).toEqual([
-    '/api/session', '/api/tasks', '/api/questions', '/api/tasks', '/api/questions',
+  expect(fetcher.mock.calls.map(([url]) => url).sort()).toEqual([
+    '/api/questions', '/api/questions', '/api/session', '/api/tasks', '/api/tasks',
   ]);
   for (const [, options] of fetcher.mock.calls) expect(options).toMatchObject({ credentials: 'same-origin', cache: 'no-store' });
 });

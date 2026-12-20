@@ -1,17 +1,16 @@
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Screen from '../src/Screen';
+import { expectSummaryCounts } from './summary-counts';
 
 const storageKey = 'replica:demo:demo:followup:questions:v1';
 const question = 'Какой язык нужен для второй версии?';
-function counters() {
-  return Array.from(screen.getByLabelText('Показатели сводки').querySelectorAll('strong'), (node) => node.textContent);
-}
+
 
 test('Team показывает общий обзор и остаток 30 разборов', () => {
   render(<Screen usedRunsCount={0} />);
   expect(screen.getByRole('heading', { name: 'Сводка команды' })).toBeVisible();
-  expect(counters()).toEqual(['1', '2', '1']);
+  expectSummaryCounts(1, 2, 1);
   expect(screen.getByText('Отправить смету')).toBeVisible();
   expect(screen.getByText('Согласовать запуск')).toBeVisible();
   expect(screen.getByText(/Осталось разборов:/)).toHaveTextContent('30 из 30');
@@ -25,21 +24,21 @@ test('Free исключает общий обзор и показывает то
   expect(screen.getByRole('heading', { name: 'Сводка встречи' })).toBeVisible();
   await user.click(await screen.findByRole('combobox', { name: 'Область сводки' }));
   expect(screen.queryByRole('option', { name: 'Все встречи команды' })).not.toBeInTheDocument();
-  expect(counters()).toEqual(['0', '1', '1']);
+  expectSummaryCounts(0, 1, 1);
   expect(screen.getByText(/Осталось разборов:/)).toHaveTextContent('3 из 3');
   await user.click(screen.getByRole('option', { name: 'Договор' }));
-  expect(counters()).toEqual(['1', '0', '0']);
+  expectSummaryCounts(1, 0, 0);
   expect(screen.queryByText('Отправить смету')).not.toBeInTheDocument();
   expect(screen.getByText('Проверить договор')).toBeVisible();
   await user.click(await screen.findByRole('combobox', { name: 'Область сводки' }));
   await user.click(screen.getByRole('option', { name: 'Запуск' }));
-  expect(counters()).toEqual(['0', '1', '0']);
+  expectSummaryCounts(0, 1, 0);
   expect(screen.getByText('Согласовать запуск')).toBeVisible();
   await user.click(await screen.findByRole('button', { name: 'Team' }));
   expect(screen.getByRole('button', { name: 'Team' })).toHaveAttribute('aria-pressed', 'true');
   await user.click(await screen.findByRole('combobox', { name: 'Область сводки' }));
   await user.click(screen.getByRole('option', { name: 'Все встречи команды' }));
-  expect(counters()).toEqual(['1', '2', '1']);
+  expectSummaryCounts(1, 2, 1);
 });
 
 test('при нулевом лимите можно читать данные и закрывать/открывать вопрос', async () => {
@@ -51,10 +50,10 @@ test('при нулевом лимите можно читать данные и
   expect(screen.getByText(/Осталось разборов:/)).toHaveTextContent('0 из 3');
   expect(screen.getByText('Отправить смету')).toBeVisible();
   await user.click(screen.getByRole('button', { name: `Закрыть вопрос: ${question}` }));
-  expect(counters()).toEqual(['0', '1', '0']);
+  expectSummaryCounts(0, 1, 0);
   await user.click(screen.getByText('Закрытые вопросы (1)'));
   await user.click(screen.getByRole('button', { name: `Открыть снова вопрос: ${question}` }));
-  expect(counters()).toEqual(['0', '1', '1']);
+  expectSummaryCounts(0, 1, 1);
 });
 
 test('статус вопроса восстанавливается после повторного запуска экрана', async () => {
@@ -63,7 +62,7 @@ test('статус вопроса восстанавливается после 
   await user.click(screen.getByRole('button', { name: `Закрыть вопрос: ${question}` }));
   first.unmount();
   render(<Screen />);
-  expect(counters()).toEqual(['1', '2', '0']);
+  expectSummaryCounts(1, 2, 0);
   await user.click(screen.getByText('Закрытые вопросы (2)'));
   await user.click(screen.getByRole('button', { name: `Открыть снова вопрос: ${question}` }));
   expect(JSON.parse(localStorage.getItem(storageKey)!)).toMatchObject({ q1: 'open', q2: 'closed' });
@@ -75,17 +74,17 @@ test('смена области не удаляет статусы вопрос�
   await user.click(screen.getByRole('button', { name: `Закрыть вопрос: ${question}` }));
   await user.click(await screen.findByRole('combobox', { name: 'Область сводки' }));
   await user.click(screen.getByRole('option', { name: 'Договор' }));
-  expect(counters()).toEqual(['1', '0', '0']);
+  expectSummaryCounts(1, 0, 0);
   await user.click(await screen.findByRole('combobox', { name: 'Область сводки' }));
   await user.click(screen.getByRole('option', { name: 'Смета' }));
-  expect(counters()).toEqual(['0', '1', '0']);
+  expectSummaryCounts(0, 1, 0);
   expect(screen.getByText('Закрытые вопросы (1)')).toBeVisible();
 });
 
 test('повреждённое сохранение заменяется исходными демонстрационными данными', () => {
   localStorage.setItem(storageKey, 'invalid JSON');
   render(<Screen />);
-  expect(counters()).toEqual(['1', '2', '1']);
+  expectSummaryCounts(1, 2, 1);
 });
 
 test('запрет сохранения показывает предупреждение, но кнопки продолжают работать', async () => {
@@ -94,7 +93,7 @@ test('запрет сохранения показывает предупреж�
   render(<Screen />);
   expect(screen.getByRole('alert')).toHaveTextContent('Не удалось сохранить');
   await user.click(screen.getByRole('button', { name: `Закрыть вопрос: ${question}` }));
-  expect(counters()).toEqual(['1', '2', '0']);
+  expectSummaryCounts(1, 2, 0);
 });
 
 test('в живом режиме с пустыми встречами Free не падает, а ссылки ведут в источник и на доску', async () => {
@@ -110,7 +109,7 @@ test('в живом режиме с пустыми встречами Free не 
   expect(await screen.findAllByText('Принятых поручений на эти даты нет.')).toHaveLength(2);
   await user.click(await screen.findByRole('button', { name: 'Free' }));
   expect(screen.getByRole('button', { name: 'Free' })).toHaveAttribute('aria-pressed', 'true');
-  expect(counters()).toEqual(['0', '0', '0']);
+  expectSummaryCounts(0, 0, 0);
   unmount();
 
   const liveServices = {
@@ -188,7 +187,7 @@ test('режим песочницы показывает бейдж «Песоч
   expect(await screen.findByText(/не оформляет подписку/)).toBeVisible();
   expect(screen.queryByText(/Пилотный режим/)).not.toBeInTheDocument();
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
-  expect(document.querySelectorAll('main')).toHaveLength(1);
+  expect(screen.getByRole('main')).toBeVisible();
   expect(screen.getByRole('navigation', { name: 'Навигация Реплики' })).toBeVisible();
 });
 
@@ -208,7 +207,6 @@ test('во время загрузки отображается доступны
 test('entry.tsx поддерживает и RemoteSlot v1 mount(element, context), и BroJS fire.app mount(Component, element)', async () => {
   const entry = await import('../src/entry');
   expect(entry.contractVersion).toBe(1);
-  expect(typeof entry.default.default).toBe('function');
 
   const container = document.createElement('div');
   document.body.appendChild(container);
@@ -217,19 +215,21 @@ test('entry.tsx поддерживает и RemoteSlot v1 mount(element, context
   act(() => {
     handle = entry.mount(container, { basePath: '/', mode: 'demo' });
   });
-  expect(typeof handle?.unmount).toBe('function');
+  expect(screen.getByRole('heading', { name: 'Сводка команды' })).toBeVisible();
   act(() => {
     handle.unmount();
   });
 
-  const Dummy = () => <div data-testid="brojs-root">standalone</div>;
+  expect(container).toBeEmptyDOMElement();
+  const Dashboard = () => <h1>Панель хоста</h1>;
   act(() => {
-    entry.mount(Dummy, container);
+    entry.mount(Dashboard, container);
   });
-  expect(await screen.findByTestId('brojs-root')).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Панель хоста' })).toBeVisible();
   act(() => {
     entry.unmount();
   });
+  expect(container).toBeEmptyDOMElement();
   container.remove();
 });
 
@@ -272,7 +272,7 @@ test('показатели ведут к разделам, недельный ф
     [/Ближайшие 7\u00a0дней/, 'Ближайшие сроки'],
   ] as const) {
     const button = screen.getByRole('button', { name: label });
-    expect(button.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    expect(within(button).queryByRole('img')).not.toBeInTheDocument();
     await user.click(button);
     expect(screen.getByRole('region', { name: heading })).toHaveFocus();
   }
@@ -283,7 +283,7 @@ test('показатели ведут к разделам, недельный ф
   expect(screen.queryByText('Отправить смету')).not.toBeInTheDocument();
   expect(screen.getByText('Согласовать запуск')).toBeVisible();
   expect(screen.getByText('Проверить договор')).toBeVisible();
-  expect(counters()).toEqual(['1', '2', '1']);
+  expectSummaryCounts(1, 2, 1);
   await user.click(screen.getByRole('button', { name: 'Все дни' }));
   expect(screen.getByText('Отправить смету')).toBeVisible();
   await user.click(day);
@@ -379,7 +379,7 @@ test('непринятые и отклонённые поручения выво
 
   const unconfirmed = await screen.findByRole('region', { name: 'Без подтверждения' });
   expect(unconfirmed).toBeVisible();
-  expect(counters()).toEqual(['0', '1', '0']);
+  expectSummaryCounts(0, 1, 0);
   expect(within(unconfirmed).getByText('Отказ: 1')).toBeVisible();
   expect(within(unconfirmed).getByText('Ожидают ответа: 2')).toBeVisible();
   expect(within(unconfirmed).getByText('Эти поручения ещё не приняты. Их сроки показаны отдельно.')).toBeVisible();
@@ -387,7 +387,7 @@ test('непринятые и отклонённые поручения выво
   expect(within(unconfirmed).queryByText('Закрытая неподтверждённая')).not.toBeInTheDocument();
 
   const items = within(unconfirmed).getAllByRole('listitem');
-  expect(items.map((item) => item.querySelector('h3')?.textContent)).toEqual([
+  expect(items.map((item) => within(item).getByRole('heading').textContent)).toEqual([
     'Просрочено без ответа',
     'Отказ по договору',
     'Ожидает ответа по смете',
@@ -424,7 +424,7 @@ test('непринятые и отклонённые поручения выво
   expect(within(unconfirmed).getAllByRole('listitem')).toHaveLength(1);
   expect(within(unconfirmed).getByText('Ожидает ответа по смете')).toBeVisible();
   expect(within(unconfirmed).queryByText('Отказ по договору')).not.toBeInTheDocument();
-  expect(counters()).toEqual(['0', '1', '0']);
+  expectSummaryCounts(0, 1, 0);
 
   // Free ограничивает обзор одной встречей и для новой группы
   await user.click(screen.getByRole('button', { name: 'Free' }));
@@ -433,7 +433,7 @@ test('непринятые и отклонённые поручения выво
   expect(within(unconfirmed).getAllByRole('listitem')).toHaveLength(2);
   expect(within(unconfirmed).getByText('Отказ по договору')).toBeVisible();
   expect(within(unconfirmed).queryByText('Ожидает ответа по смете')).not.toBeInTheDocument();
-  expect(counters()).toEqual(['0', '0', '0']);
+  expectSummaryCounts(0, 0, 0);
 });
 
 test('при принятии задача переходит из группы без подтверждения в ближайшие сроки ровно один раз', async () => {
@@ -464,7 +464,7 @@ test('при принятии задача переходит из группы 
   render(<Screen context={{ basePath: '/', services, asOfDate: '2026-12-14', embedded: true }} />);
   const unconfirmed = await screen.findByRole('region', { name: 'Без подтверждения' });
   expect(within(unconfirmed).getByText('Подготовить отчёт')).toBeVisible();
-  expect(counters()).toEqual(['0', '0', '0']);
+  expectSummaryCounts(0, 0, 0);
 
   currentTasks = [{ ...currentTasks[0], assignmentState: 'accepted' }];
   await act(async () => {
@@ -474,7 +474,7 @@ test('при принятии задача переходит из группы 
   expect(await screen.findByRole('region', { name: 'Ближайшие сроки' })).toHaveTextContent('Подготовить отчёт');
   expect(screen.queryByRole('region', { name: 'Без подтверждения' })).not.toBeInTheDocument();
   expect(screen.getAllByText('Подготовить отчёт')).toHaveLength(1);
-  expect(counters()).toEqual(['0', '1', '0']);
+  expectSummaryCounts(0, 1, 0);
 });
 
 test('тариф явно отмечен как предпросмотр и демонстрация без оформления подписки', () => {
@@ -621,7 +621,7 @@ test('фокус во время сохранения статуса вопро�
 
   render(<Screen context={{ basePath: '/', services }} />);
   await screen.findByText('Язык релиза?');
-  expect(counters()).toEqual(['0', '0', '1']);
+  expectSummaryCounts(0, 0, 1);
 
   // Trigger a slow focus read before save completes
   act(() => { window.dispatchEvent(new Event('focus')); });
@@ -631,11 +631,11 @@ test('фокус во время сохранения статуса вопро�
   await user.click(screen.getByRole('button', { name: 'Закрыть вопрос: Язык релиза?' }));
   expect(services.setQuestionStatus).toHaveBeenCalledTimes(1);
   await act(async () => { resolveSave(closedQ); });
-  expect(counters()).toEqual(['0', '0', '0']);
+  expectSummaryCounts(0, 0, 0);
 
   // Stale focus read resolves late with old 'open' status — must NOT revert to 1
   await act(async () => { resolveStaleQuestions([openQ]); });
-  expect(counters()).toEqual(['0', '0', '0']);
+  expectSummaryCounts(0, 0, 0);
 });
 
 test('горизонт сроков, фильтр по исполнителю, архивные задачи и вынос в повестку', async () => {

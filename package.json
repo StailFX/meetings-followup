@@ -8,13 +8,14 @@
   },
   "scripts": {
     "dev": "vite --port 5176 --strictPort",
-    "typecheck": "tsc --noEmit",
-    "test": "jest --runInBand",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
+    "test": "jest --runInBand --coverage",
     "build:prod": "vite build",
     "build": "npm run build:prod",
     "guard:ui": "replica-ui-guard --app src",
     "pretest": "npm run guard:ui",
-    "prebuild:prod": "npm run guard:ui"
+    "prebuild:prod": "npm run guard:ui",
+    "test:coverage": "jest --runInBand --coverage"
   },
   "dependencies": {
     "@emotion/cache": "^11.14.0",

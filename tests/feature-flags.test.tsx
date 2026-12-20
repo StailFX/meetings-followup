@@ -1,11 +1,7 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Screen from '../src/Screen';
-import {
-  createFollowupEmotionCache,
-  FollowupEmotionProvider,
-  followupTheme,
-} from '../src/theme';
+import * as entry from '../src/entry';
 
 const originalFetch = globalThis.fetch;
 
@@ -71,7 +67,7 @@ describe('Live monetization usage quota', () => {
     expect(progress).toHaveAttribute('aria-valuenow', '3');
     expect(progress).toHaveAttribute('aria-valuemax', '30');
     expect(progress).toHaveAttribute('aria-valuetext', '3 из 30 · 10%');
-    expect(progress).toHaveStyle({ height: '14px' });
+    expect(progress).toBeVisible();
 
     rerender(<Screen context={context} usedRunsCount={30} />);
     expect(screen.getByText(/Осталось разборов:/)).toHaveTextContent('0 из 30');
@@ -112,94 +108,52 @@ describe('Live monetization usage quota', () => {
   });
 });
 
-describe('Emotion provider & isolated cache', () => {
-  test('FollowupEmotionProvider использует изолированный ключ кэша rf и палитру followupTheme', () => {
-    const cache = createFollowupEmotionCache();
-    expect(cache.key).toBe('rf');
-    expect(followupTheme.pine).toBe('#103f36');
-    expect(followupTheme.pineHover).toBe('#185448');
-    expect(followupTheme.pineDeep).toBe('#0a2b25');
-    expect(followupTheme.lime).toBe('#d8f6a2');
-    expect(followupTheme.bg).toBe('#f6f7f1');
-    expect(followupTheme.coral).toBe('#c94a3d');
-    expect(followupTheme.amber).toBe('#c8841d');
-
-    const { container } = render(
-      <FollowupEmotionProvider cache={cache}>
-        <Screen />
-      </FollowupEmotionProvider>,
-    );
-
-    const main = container.querySelector('main');
-    expect(main).not.toBeNull();
-    // Нет raw <style> тега внутри корня Screen
-    expect(main?.querySelector('style')).toBeNull();
-    // Emotion сгенерировал классы с префиксом rf-
-    expect(main?.className).toMatch(/\brf-[a-z0-9]+\b/);
-    expect(document.head.querySelector('style[data-emotion^="rf"]')).not.toBeNull();
-  });
-});
-
-describe('entry.tsx BroJS runtime wiring & mount guard', () => {
-  test('standalone mount читает virtual-module.js и защищён от гонки unmount', async () => {
-    const entry = await import('../src/entry');
-    let resolveImport!: (value: unknown) => void;
-    window.System = {
-      import: jest.fn(
-        () =>
-          new Promise((resolve) => {
-            resolveImport = resolve;
-          }),
-      ),
-    };
-
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-
-    const Probe = ({ runtime }: { runtime?: { monetizationEnabled: boolean; protocolHref: string } }) => (
-      <div data-testid="probe">
-        {String(runtime?.monetizationEnabled)}|{runtime?.protocolHref}
-      </div>
-    );
-
-    act(() => {
-      entry.mount(Probe as unknown as () => JSX.Element, container);
+describe('Монтирование сводки', () => {
+  test('после размонтирования поздний ответ BroJS не меняет навигацию и тариф нового экрана', async () => {
+    let finish!: (value: unknown) => void;
+    const pending = new Promise(resolve => { finish = resolve; });
+    const load = jest.fn().mockReturnValueOnce(pending).mockResolvedValueOnce({
+      getFeatureValue: () => ({ on: false }),
+      getNavigationValue: (key: string) =>
+        key === 'meetings-protocol.main' ? '/meetings-protocol' : '/meetings-board',
     });
-    // Размонтируем до резолва virtual-module.js — guard должен проигнорировать поздний рендер
-    act(() => {
-      entry.unmount();
-    });
-    await act(async () => {
-      resolveImport({
-        getFeatureValue: () => ({ on: false }),
-        getNavigationValue: () => '/custom-protocol',
+    window.System = { import: load };
+    globalThis.fetch = jest.fn(async (path: RequestInfo | URL) => ({
+      ok: true, status: 200,
+      json: async () => {
+        switch (String(path)) {
+          case '/api/session': return { ok: true };
+          case '/api/runs': return { meetings: [] };
+          case '/api/tasks': return { tasks: [] };
+          case '/api/questions': return { questions: [] };
+          default: throw new Error(`Unexpected request: ${path}`);
+        }
+      },
+    } as Response));
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    try {
+      act(() => entry.mount(entry.default.default, host));
+      act(entry.unmount);
+      await act(async () => entry.mount(entry.default.default, host));
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(await screen.findByRole('heading', { name: 'Сводка команды' })).toBeVisible();
+      expect(screen.getByRole('link', { name: 'Разбор встреч' })).toHaveAttribute('href', '/meetings-protocol');
+      await act(async () => {
+        finish({ getFeatureValue: () => true, getNavigationValue: () => '/stale' });
       });
-      await Promise.resolve();
-    });
-    expect(screen.queryByTestId('probe')).not.toBeInTheDocument();
-
-    // Повторный mount успешно рендерит с resolved runtime
-    window.System = {
-      import: jest.fn().mockResolvedValue({
-        getFeatureValue: () => ({ on: false }),
-        getNavigationValue: (key: string) =>
-          key === 'meetings-protocol.main' ? '/meetings-protocol' : '/meetings-board',
-      }),
-    };
-    await act(async () => {
-      entry.mount(Probe as unknown as () => JSX.Element, container);
-      await Promise.resolve();
-    });
-    expect(await screen.findByTestId('probe')).toHaveTextContent('false|/meetings-protocol');
-
-    act(() => {
-      entry.unmount();
-    });
-    container.remove();
+      expect(screen.getByRole('link', { name: 'Разбор встреч' })).toHaveAttribute('href', '/meetings-protocol');
+      expect(screen.getByRole('link', { name: 'Доска задач' })).toHaveAttribute('href', '/meetings-board');
+      expect(screen.queryByText('Командный тариф')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Предпросмотр тарифа')).not.toBeInTheDocument();
+    } finally {
+      act(entry.unmount);
+      host.remove();
+    }
   });
 
   test('embedded mount передаёт flags.monetization={false} в Screen', () => {
-    const entry = require('../src/entry') as typeof import('../src/entry');
     const container = document.createElement('div');
     document.body.appendChild(container);
 

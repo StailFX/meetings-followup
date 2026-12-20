@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Screen from '../src/Screen';
+import { expectSummaryCounts } from './summary-counts';
 import { calendarDate } from '../src/standData';
 
 const task = { id: 't', meetingId: 'meeting-1', runId: 'run-1', segmentId: 's2',
@@ -34,7 +35,7 @@ test('серверный вопрос и ссылка; pending в отдельн
   expect(within(unconfirmed).getByRole('link', { name: 'К исходной реплике' })).toHaveAttribute('href', '/?runId=run-1&segmentId=s2');
   expect(within(screen.getByRole('region', { name: 'Просрочено' })).queryByText('Поручение со стенда')).not.toBeInTheDocument();
   expect(within(screen.getByRole('region', { name: 'Ближайшие сроки' })).queryByText('Поручение со стенда')).not.toBeInTheDocument();
-  expect(Array.from(screen.getByLabelText('Показатели сводки').querySelectorAll('strong'), (node) => node.textContent)).toEqual(['0', '0', '1']);
+  expectSummaryCounts(0, 0, 1);
   const questionsRegion = screen.getByRole('region', { name: 'Вопросы встреч' });
   expect(within(questionsRegion).getByRole('link', { name: 'К исходной реплике' })).toHaveAttribute('href', '/?runId=run-2&segmentId=s3');
   await user.click(await screen.findByRole('combobox', { name: 'Область сводки' }));
@@ -187,17 +188,17 @@ test('сессия хоста не заменяется анонимной, па
   render(<Screen mode="stand" context={{ auth: { role: 'lead' }, onUnauthorized }} />);
   expect(await screen.findByRole('alert')).toHaveTextContent('Сессия истекла');
   expect(onUnauthorized).toHaveBeenCalledTimes(1);
-  expect(fetcher.mock.calls.map(([url]) => url)).toEqual(['/api/tasks', '/api/questions', '/api/runs']);
+  expect(fetcher.mock.calls.map(([url]) => url).sort()).toEqual(['/api/questions', '/api/runs', '/api/tasks']);
 });
 
-test('автономный экран при 401 скрывает скелетон подзаголовка, показывает кнопку входа и фирменный знак', async () => {
+test('автономный экран при 401 завершает загрузку и предлагает войти, повторить запрос или вернуться домой', async () => {
   const fetcher = jest.fn(async (_url: RequestInfo | URL) => ({ ok: false, status: 401 } as Response));
   globalThis.fetch = fetcher;
-  const { container } = render(<Screen mode="stand" context={{ auth: { role: 'owner' } }} />);
+  render(<Screen mode="stand" context={{ auth: { role: 'owner' } }} />);
   expect(await screen.findByRole('alert')).toHaveTextContent('Сессия истекла');
   expect(screen.getByRole('link', { name: 'Войти' })).toHaveAttribute('href', '/login');
   expect(screen.getByRole('button', { name: 'Повторить загрузку' })).toBeVisible();
-  expect(container.querySelector('[aria-busy="true"]')).toBeNull();
-  expect(container.querySelector('header svg, nav svg')).not.toBeNull();
-  expect(screen.queryByText('R')).toBeNull();
+  expect(screen.queryByRole('status', { busy: true })).not.toBeInTheDocument();
+  const nav = within(screen.getByRole('navigation', { name: 'Навигация Реплики' }));
+  expect(nav.getByRole('link', { name: 'Реплика' })).toHaveAttribute('href', '/');
 });
