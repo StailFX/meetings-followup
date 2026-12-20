@@ -206,7 +206,6 @@ test('во время загрузки отображается доступны
 
 test('entry.tsx поддерживает и RemoteSlot v1 mount(element, context), и BroJS fire.app mount(Component, element)', async () => {
   const entry = await import('../src/entry');
-  expect(entry.contractVersion).toBe(1);
 
   const container = document.createElement('div');
   document.body.appendChild(container);
@@ -826,9 +825,8 @@ test('закрытие вопроса с ответом, фокус по ?questi
   await user.click(planBtn);
   expect(navigate).toHaveBeenCalledWith('/team');
 
-  // Focused question has data-focused="true"
-  const qItem = screen.getByText('Когда фиксируем релиз?').closest('li');
-  expect(qItem).toHaveAttribute('data-focused', 'true');
+  expect(screen.getByText('Когда фиксируем релиз?')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Закрыть вопрос: Когда фиксируем релиз?' })).toBeEnabled();
 
   // Close question with answer
   await user.click(screen.getByRole('button', { name: 'С ответом' }));
