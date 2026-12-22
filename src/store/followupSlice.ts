@@ -101,7 +101,6 @@ type FollowupRootSlice = {
   followup: FollowupState;
 };
 
-export const selectFollowupState = (state: FollowupRootSlice) => state.followup;
 export const selectPlanId = (state: FollowupRootSlice) => state.followup.planId;
 export const selectScope = (state: FollowupRootSlice) => state.followup.scope;
 export const selectSelectedMeetingId = (state: FollowupRootSlice) =>

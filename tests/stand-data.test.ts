@@ -244,3 +244,91 @@ test('requestFollowupDigest отклоняет некорректный форм
     }),
   ).rejects.toThrow('Некорректный ответ /api/followup/digest');
 });
+
+test('очистка токена в sessionStorage сбрасывает memorySessionToken и прекращает отправку X-Replica-Session', async () => {
+  const fetcher = jest.fn().mockImplementation((url: string) => {
+    if (url.endsWith('/session')) return Promise.resolve(response({ ok: true, sessionToken: 'tok-live' }));
+    if (url.endsWith('/tasks')) return Promise.resolve(response({ tasks: [] }));
+    return Promise.resolve(response({ questions: [] }));
+  });
+
+  const client = createStandClient({ fetcher, apiBaseUrl: DEFAULT_BROJS_API_BASE });
+  await client.listTasks();
+  const firstTasksCall = fetcher.mock.calls.find(([url]) => String(url).endsWith('/tasks'));
+  expect(firstTasksCall?.[1]?.headers).toEqual({ 'X-Replica-Session': 'tok-live' });
+
+  sessionStorage.removeItem(SESSION_STORAGE_KEY);
+  fetcher.mockClear();
+
+  await client.listTasks();
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(fetcher.mock.calls[0]?.[1]?.headers).toBeUndefined();
+});
+
+test('unauthorized-защёлка сбрасывается после новой валидной сессии и снова уведомляет при повторном 401', async () => {
+  const onUnauthorized = jest.fn();
+  let failWith401 = true;
+  const fetcher = jest.fn(async (url: RequestInfo | URL) => {
+    if (String(url).endsWith('/session')) {
+      return response({ ok: true, sessionToken: failWith401 ? 'tok-1' : 'tok-2' });
+    }
+    if (failWith401) return response({}, 401);
+    return response({ tasks: [], questions: [], meetings: [] });
+  });
+
+  const client = createStandClient({ fetcher, hostSession: true, onUnauthorized });
+  await expect(client.load()).rejects.toThrow('Сессия истекла');
+  expect(onUnauthorized).toHaveBeenCalledTimes(1);
+
+  // Восстановление сессии и успешная загрузка сбрасывают защёлку
+  failWith401 = false;
+  await expect(client.load()).resolves.toMatchObject({ tasks: [], questions: [] });
+
+  // Повторное истечение сессии снова уведомляет хост
+  failWith401 = true;
+  await expect(client.load()).rejects.toThrow('Сессия истекла');
+  expect(onUnauthorized).toHaveBeenCalledTimes(2);
+});
+
+test('requestFollowupDigest валидирует agentMeta и отбрасывает некорректные поля', async () => {
+  const baseDigest = {
+    scopeTitle: 'Все встречи команды',
+    asOfDate: '2026-12-14',
+    headline: 'Сводка готова.',
+    highlights: [],
+    risks: [],
+    nextSteps: [],
+    shareText: 'Сводка готова.',
+    mode: 'live' as const,
+  };
+
+  const validMeta = {
+    model: 'GigaChat-Max',
+    attempts: 1,
+    repairs: 0,
+    durationMs: 250,
+    tokens: { prompt: 100, completion: 50, total: 150 },
+  };
+  const withValid = await requestFollowupDigest({
+    fetcher: jest.fn().mockResolvedValue(response({ ...baseDigest, agentMeta: validMeta })),
+    hostSession: true,
+    meetingId: null,
+    asOfDate: '2026-12-14',
+    mode: 'live',
+  });
+  expect(withValid.agentMeta).toEqual(validMeta);
+
+  const withMalformed = await requestFollowupDigest({
+    fetcher: jest.fn().mockResolvedValue(
+      response({
+        ...baseDigest,
+        agentMeta: { attempts: 'bad', repairs: 0, durationMs: NaN },
+      }),
+    ),
+    hostSession: true,
+    meetingId: null,
+    asOfDate: '2026-12-14',
+    mode: 'live',
+  });
+  expect(withMalformed.agentMeta).toBeUndefined();
+});

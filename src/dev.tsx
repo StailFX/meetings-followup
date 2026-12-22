@@ -10,7 +10,7 @@ const monetizationEnabled = resolveBooleanFeature('monetization', undefined, sea
 const aiParseEnabled = resolveBooleanFeature('aiParse', undefined, search, true);
 const apiBaseUrl = resolveSafeApiBaseUrl(undefined, window.location);
 
-createRoot(document.getElementById('app')!).render(
+createRoot(document.getElementById('app')!, { identifierPrefix: 'replica-followup-' }).render(
   <FollowupEmotionProvider>
     <Screen
       mode={mode}

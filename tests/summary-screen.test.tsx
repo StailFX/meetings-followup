@@ -1,5 +1,6 @@
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { Task } from '../src/followup';
 import Screen from '../src/Screen';
 import { expectSummaryCounts } from './summary-counts';
 
@@ -214,9 +215,13 @@ test('entry.tsx поддерживает и RemoteSlot v1 mount(element, context
 
   let handle!: { unmount: () => void };
   act(() => {
-    handle = entry.mount(container, { basePath: '/', mode: 'demo' });
+    handle = entry.mount(container, { basePath: '/', mode: 'demo', embedded: true });
   });
   expect(screen.getByRole('heading', { name: 'Сводка команды' })).toBeVisible();
+  const combobox = screen.getByRole('combobox', { name: 'Область сводки' });
+  expect(combobox.id).toContain('replica-followup-');
+  expect(combobox).not.toHaveAttribute('data-rf-anchor');
+  expect(screen.getByRole('region', { name: 'Просрочено' })).toHaveAttribute('data-rf-anchor');
   act(() => {
     handle.unmount();
   });
@@ -243,12 +248,18 @@ test('переносит выбранный вопрос в новую пове�
 
 test.each(['owner', 'lead', 'member', 'viewer'] as const)('права роли %s в сводке', (role) => {
   render(<Screen context={{ auth: { role }, navigate: jest.fn() }} />);
-  const editable = role === 'owner' || role === 'lead';
-  if (editable) {
+  const canEditQuestions = role !== 'viewer';
+  const canPlanAgenda = role === 'owner' || role === 'lead';
+  if (canEditQuestions) {
     expect(screen.getByRole('button', { name: /Закрыть вопрос/ })).toBeVisible();
-    expect(screen.getByRole('link', { name: 'В повестку' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'С ответом' })).toBeVisible();
   } else {
     expect(screen.queryByRole('button', { name: /Закрыть вопрос/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'С ответом' })).toBeNull();
+  }
+  if (canPlanAgenda) {
+    expect(screen.getByRole('link', { name: 'В повестку' })).toBeVisible();
+  } else {
     expect(screen.queryByRole('link', { name: 'В повестку' })).toBeNull();
   }
   if (role === 'owner') expect(screen.getByRole('group', { name: 'Предпросмотр тарифа' })).toBeVisible();
@@ -305,10 +316,8 @@ test('неделя учитывает календарную дату коман
   expect(screen.queryByRole('button', { name: /5 января 2027/ })).not.toBeInTheDocument();
 });
 
-test('непринятые и отклонённые поручения выводятся в отдельной видимой группе с важностью, датой, ссылками и фильтрацией по области', async () => {
-  const user = userEvent.setup();
-  const navigate = jest.fn();
-  const liveServices = {
+function createUnconfirmedServices() {
+  return {
     listMeetings: jest.fn().mockResolvedValue([
       { id: 'm1', title: 'Смета' },
       { id: 'm2', title: 'Договор' },
@@ -321,8 +330,8 @@ test('непринятые и отклонённые поручения выво
         title: 'Принятое поручение',
         assignee: 'Анна',
         dueDate: '2026-12-18',
-        status: 'todo',
-        assignmentState: 'accepted',
+        status: 'todo' as const,
+        assignmentState: 'accepted' as const,
       },
       {
         id: 't-pend-soon',
@@ -331,8 +340,8 @@ test('непринятые и отклонённые поручения выво
         title: 'Ожидает ответа по смете',
         assignee: 'Иван',
         dueDate: '2026-12-18',
-        status: 'todo',
-        assignmentState: 'pending',
+        status: 'todo' as const,
+        assignmentState: 'pending' as const,
         source: { meetingId: 'm1', segmentId: 'seg-p1' },
       },
       {
@@ -342,8 +351,8 @@ test('непринятые и отклонённые поручения выво
         title: 'Просрочено без ответа',
         assignee: 'Олег',
         dueDate: '2026-12-12',
-        status: 'todo',
-        assignmentState: 'pending',
+        status: 'todo' as const,
+        assignmentState: 'pending' as const,
         source: { meetingId: 'm2', segmentId: 'seg-p2' },
       },
       {
@@ -353,8 +362,8 @@ test('непринятые и отклонённые поручения выво
         title: 'Отказ по договору',
         assignee: 'Мария',
         dueDate: '2026-12-25',
-        status: 'todo',
-        assignmentState: 'rejected',
+        status: 'todo' as const,
+        assignmentState: 'rejected' as const,
       },
       {
         id: 't-done',
@@ -363,13 +372,19 @@ test('непринятые и отклонённые поручения выво
         title: 'Закрытая неподтверждённая',
         assignee: 'Олег',
         dueDate: '2026-12-12',
-        status: 'done',
-        assignmentState: 'pending',
+        status: 'done' as const,
+        assignmentState: 'pending' as const,
       },
     ]),
     listQuestions: jest.fn().mockResolvedValue([]),
     setQuestionStatus: jest.fn(),
   };
+}
+
+test('непринятые и отклонённые поручения выводятся в отдельной группе с важностью, датой и ссылками', async () => {
+  const user = userEvent.setup();
+  const navigate = jest.fn();
+  const liveServices = createUnconfirmedServices();
 
   render(
     <Screen
@@ -423,15 +438,31 @@ test('непринятые и отклонённые поручения выво
   expect(soonTaskLink).toHaveAttribute('href', '/board/tasks/t-pend-soon');
   await user.click(soonTaskLink);
   expect(navigate).toHaveBeenCalledWith('/board/tasks/t-pend-soon');
+});
 
-  // Фильтр области одинаково влияет на принятые и неподтверждённые поручения
+test('фильтр области и тариф Free одинаково фильтруют принятые и неподтверждённые поручения', async () => {
+  const user = userEvent.setup();
+  const liveServices = createUnconfirmedServices();
+
+  render(
+    <Screen
+      context={{
+        basePath: '/',
+        services: liveServices,
+        asOfDate: '2026-12-14',
+        embedded: true,
+      }}
+    />,
+  );
+
+  const unconfirmed = await screen.findByRole('region', { name: 'Без подтверждения' });
+
   await user.click(screen.getByRole('combobox', { name: 'Область сводки' }));
   await user.click(screen.getByRole('option', { name: 'Смета' }));
   expect(within(unconfirmed).getByText('Ожидает ответа по смете')).toBeVisible();
   expect(within(unconfirmed).queryByText('Отказ по договору')).not.toBeInTheDocument();
   expectSummaryCounts(0, 1, 0);
 
-  // Free ограничивает обзор одной встречей и для новой группы
   await user.click(screen.getByRole('button', { name: 'Free' }));
   await user.click(screen.getByRole('combobox', { name: 'Область сводки' }));
   await user.click(screen.getByRole('option', { name: 'Договор' }));
@@ -442,7 +473,7 @@ test('непринятые и отклонённые поручения выво
 
 test('при принятии задача переходит из группы без подтверждения в ближайшие сроки ровно один раз', async () => {
   let taskListener: (() => void) | undefined;
-  let currentTasks = [
+  let currentTasks: Task[] = [
     {
       id: 't-18',
       meetingId: 'm1',
@@ -565,17 +596,47 @@ test('возврат во вкладку запускает одну серию 
   expect(services.listQuestions).toHaveBeenCalledTimes(2);
 });
 
-test('зависшее чтение по фокусу, перекрытое событием, не блокирует следующий возврат во вкладку', async () => {
+test('зависшее чтение по фокусу, перекрытое событием, не блокирует следующий возврат во вкладку и не перезаписывает свежие данные', async () => {
   let onTask: (() => void) | undefined;
-  let resolveSlowTasks!: (value: never[]) => void;
+  let resolveSlowTasks!: (value: Task[]) => void;
+  const staleTask: Task = {
+    id: 't-stale',
+    meetingId: 'm1',
+    meetingTitle: 'Планёрка',
+    title: 'Устаревшая задача из зависшего чтения',
+    assignee: 'Анна',
+    dueDate: '2026-12-11',
+    status: 'todo',
+    assignmentState: 'accepted',
+  };
+  const eventTask: Task = {
+    id: 't-event',
+    meetingId: 'm1',
+    meetingTitle: 'Планёрка',
+    title: 'Задача после события',
+    assignee: 'Анна',
+    dueDate: '2026-12-11',
+    status: 'todo',
+    assignmentState: 'accepted',
+  };
+  const freshTask: Task = {
+    id: 't-fresh',
+    meetingId: 'm1',
+    meetingTitle: 'Планёрка',
+    title: 'Свежая задача после возврата во вкладку',
+    assignee: 'Анна',
+    dueDate: '2026-12-11',
+    status: 'todo',
+    assignmentState: 'accepted',
+  };
   const listTasks = jest.fn()
     .mockResolvedValueOnce([])
-    .mockImplementationOnce(() => new Promise((resolve) => { resolveSlowTasks = resolve; }))
-    .mockResolvedValueOnce([])
-    .mockResolvedValueOnce([]);
+    .mockImplementationOnce(() => new Promise<Task[]>((resolve) => { resolveSlowTasks = resolve; }))
+    .mockResolvedValueOnce([eventTask])
+    .mockResolvedValueOnce([freshTask]);
   const services = {
     listTasks,
-    listMeetings: jest.fn().mockResolvedValue([]),
+    listMeetings: jest.fn().mockResolvedValue([{ id: 'm1', title: 'Планёрка' }]),
     listQuestions: jest.fn().mockResolvedValue([]),
     setQuestionStatus: jest.fn(),
     subscribe: jest.fn((entity: 'task' | 'question' | 'run', cb: () => void) => {
@@ -583,7 +644,7 @@ test('зависшее чтение по фокусу, перекрытое со
       return () => {};
     }),
   };
-  render(<Screen context={{ basePath: '/', services }} />);
+  render(<Screen context={{ basePath: '/', services, asOfDate: '2026-12-11' }} />);
   await screen.findByRole('heading', { name: 'Сводка команды' });
 
   act(() => { window.dispatchEvent(new Event('focus')); });
@@ -591,11 +652,15 @@ test('зависшее чтение по фокусу, перекрытое со
 
   await act(async () => { onTask?.(); });
   expect(listTasks).toHaveBeenCalledTimes(3);
+  expect(await screen.findByText('Задача после события')).toBeVisible();
 
   await act(async () => { window.dispatchEvent(new Event('focus')); });
   expect(listTasks).toHaveBeenCalledTimes(4);
+  expect(await screen.findByText('Свежая задача после возврата во вкладку')).toBeVisible();
 
-  await act(async () => { resolveSlowTasks([]); });
+  await act(async () => { resolveSlowTasks([staleTask]); });
+  expect(screen.getByText('Свежая задача после возврата во вкладку')).toBeVisible();
+  expect(screen.queryByText('Устаревшая задача из зависшего чтения')).not.toBeInTheDocument();
 });
 
 test('фокус во время сохранения статуса вопроса не откатывает сохранённый статус устаревшим чтением', async () => {
@@ -641,10 +706,8 @@ test('фокус во время сохранения статуса вопро�
   expectSummaryCounts(0, 0, 0);
 });
 
-test('горизонт сроков, фильтр по исполнителю, архивные задачи и вынос в повестку', async () => {
-  const user = userEvent.setup();
-  const navigate = jest.fn();
-  const liveServices = {
+function createHorizonAndFilterServices() {
+  return {
     listMeetings: jest.fn().mockResolvedValue([{ id: 'm1', title: 'Планёрка' }]),
     listTasks: jest.fn().mockResolvedValue([
       {
@@ -655,8 +718,8 @@ test('горизонт сроков, фильтр по исполнителю, �
         assignee: 'Анна',
         assigneeUserId: 'u-anna',
         dueDate: '2026-12-10',
-        status: 'todo',
-        assignmentState: 'accepted',
+        status: 'todo' as const,
+        assignmentState: 'accepted' as const,
       },
       {
         id: 't-today',
@@ -666,8 +729,8 @@ test('горизонт сроков, фильтр по исполнителю, �
         assignee: 'Анна',
         assigneeUserId: 'u-anna',
         dueDate: '2026-12-11',
-        status: 'todo',
-        assignmentState: 'accepted',
+        status: 'todo' as const,
+        assignmentState: 'accepted' as const,
       },
       {
         id: 't-10d',
@@ -677,8 +740,8 @@ test('горизонт сроков, фильтр по исполнителю, �
         assignee: 'Борис',
         assigneeUserId: 'u-boris',
         dueDate: '2026-12-21',
-        status: 'todo',
-        assignmentState: 'accepted',
+        status: 'todo' as const,
+        assignmentState: 'accepted' as const,
       },
       {
         id: 't-30d',
@@ -688,8 +751,8 @@ test('горизонт сроков, фильтр по исполнителю, �
         assignee: 'Борис',
         assigneeUserId: 'u-boris',
         dueDate: '2027-01-10',
-        status: 'todo',
-        assignmentState: 'accepted',
+        status: 'todo' as const,
+        assignmentState: 'accepted' as const,
       },
       {
         id: 't-arch',
@@ -698,8 +761,8 @@ test('горизонт сроков, фильтр по исполнителю, �
         title: 'Архивная задача',
         assignee: 'Анна',
         dueDate: '2026-12-09',
-        status: 'todo',
-        assignmentState: 'accepted',
+        status: 'todo' as const,
+        assignmentState: 'accepted' as const,
         archived: true,
       },
       {
@@ -709,20 +772,24 @@ test('горизонт сроков, фильтр по исполнителю, �
         title: 'Отклонённый договор',
         assignee: 'Борис',
         dueDate: '2026-12-15',
-        status: 'todo',
-        assignmentState: 'rejected',
+        status: 'todo' as const,
+        assignmentState: 'rejected' as const,
         rejectionReason: 'Не моя зона ответственности',
       },
     ]),
     listQuestions: jest.fn().mockResolvedValue([]),
     setQuestionStatus: jest.fn(),
   };
+}
+
+test('горизонт сроков переключает окно предстоящих задач, скрывает архивные и показывает причину отказа', async () => {
+  const user = userEvent.setup();
+  const liveServices = createHorizonAndFilterServices();
 
   render(
     <Screen
       context={{
         basePath: '/',
-        navigate,
         services: liveServices,
         asOfDate: '2026-12-11',
         embedded: true,
@@ -752,15 +819,53 @@ test('горизонт сроков, фильтр по исполнителю, �
   await user.click(screen.getByRole('button', { name: 'Сегодня' }));
   expect(screen.getByText('Задача на сегодня')).toBeVisible();
   expect(screen.queryByText('Задача через 10 дней')).not.toBeInTheDocument();
+});
 
-  // Вынести в повестку from overdue and rejected tasks
+test('просроченное и отклонённое поручения можно вынести в повестку', async () => {
+  const user = userEvent.setup();
+  const navigate = jest.fn();
+  const liveServices = createHorizonAndFilterServices();
+
+  render(
+    <Screen
+      context={{
+        basePath: '/',
+        navigate,
+        services: liveServices,
+        asOfDate: '2026-12-11',
+        embedded: true,
+        auth: { role: 'owner', user: { id: 'u-anna', name: 'Анна' } },
+      }}
+    />,
+  );
+
+  expect(await screen.findByText('Просроченная смета')).toBeVisible();
   for (const [name, id] of [['Просрочено', 't-over'], ['Без подтверждения', 't-rej']] as const) {
     const section = screen.getByRole('region', { name });
     await user.click(within(section).getByRole('link', { name: 'Вынести в повестку' }));
     expect(navigate).toHaveBeenLastCalledWith(`/agendas/new?taskId=${id}`);
   }
+});
 
-  // Filter by "Мои" (Анна) hides Борис's rejected task
+test('фильтр по исполнителю «Мои» оставляет только поручения текущего пользователя', async () => {
+  const user = userEvent.setup();
+  const liveServices = createHorizonAndFilterServices();
+
+  render(
+    <Screen
+      context={{
+        basePath: '/',
+        services: liveServices,
+        asOfDate: '2026-12-11',
+        embedded: true,
+        auth: { role: 'owner', user: { id: 'u-anna', name: 'Анна' } },
+      }}
+    />,
+  );
+
+  expect(await screen.findByText('Просроченная смета')).toBeVisible();
+  expect(screen.getByText('Отклонённый договор')).toBeVisible();
+
   await user.click(screen.getByRole('button', { name: 'Мои' }));
   expect(screen.getByText('Просроченная смета')).toBeVisible();
   expect(screen.queryByText('Отклонённый договор')).not.toBeInTheDocument();
@@ -794,9 +899,7 @@ test('ссылка на вопрос прокручивает сводку до 
   }
 });
 
-test('закрытие вопроса с ответом, автозагрузка дайджеста и серверный тариф Free', async () => {
-  const user = userEvent.setup();
-  const navigate = jest.fn();
+function createQuestionAndBillingServices() {
   const openQ = {
     id: 'q-focus',
     meetingId: 'm1',
@@ -816,7 +919,7 @@ test('закрытие вопроса с ответом, автозагрузк�
     mode: 'manual' as const,
     savedAt: '2026-12-11T10:00:00Z',
   };
-  const liveServices = {
+  return {
     listMeetings: jest.fn().mockResolvedValue([
       { id: 'm1', title: 'Планёрка' },
       { id: 'm2', title: 'Ретро' },
@@ -831,6 +934,12 @@ test('закрытие вопроса с ответом, автозагрузк�
     }),
     getLatestDigest: jest.fn().mockResolvedValue(savedDigest),
   };
+}
+
+test('автозагрузка сохранённого дайджеста и баннер серверного тарифа Free', async () => {
+  const user = userEvent.setup();
+  const navigate = jest.fn();
+  const liveServices = createQuestionAndBillingServices();
 
   render(
     <Screen
@@ -847,21 +956,36 @@ test('закрытие вопроса с ответом, автозагрузк�
     />,
   );
 
-  // Saved digest restored automatically
   expect(await screen.findByText('Сохранённый серверный дайджест')).toBeVisible();
   expect(liveServices.getLatestDigest).toHaveBeenCalledWith('m1');
 
-  // Demo tariff switcher & demo TariffCard are hidden; contextual Free banner links to /team
   expect(screen.queryByRole('group', { name: 'Предпросмотр тарифа' })).not.toBeInTheDocument();
   expect(screen.queryByText('Бесплатный тариф')).not.toBeInTheDocument();
   const planBtn = screen.getByRole('button', { name: 'Настроить тариф' });
   await user.click(planBtn);
   expect(navigate).toHaveBeenCalledWith('/team');
+});
 
-  expect(screen.getByText('Когда фиксируем релиз?')).toBeVisible();
+test('закрытие вопроса с ответом, сброс черновика при отмене и отображение ответа в закрытых', async () => {
+  const user = userEvent.setup();
+  const liveServices = createQuestionAndBillingServices();
+
+  render(
+    <Screen
+      context={{
+        basePath: '/',
+        route: '/followup',
+        services: liveServices,
+        asOfDate: '2026-12-11',
+        embedded: true,
+        auth: { role: 'member' },
+      }}
+    />,
+  );
+
+  expect(await screen.findByText('Когда фиксируем релиз?')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Закрыть вопрос: Когда фиксируем релиз?' })).toBeEnabled();
 
-  // Close question with answer
   await user.click(screen.getByRole('button', { name: 'С ответом' }));
   const close = { name: 'Закрыть вопрос: Когда фиксируем релиз?' };
   expect(screen.queryByRole('button', close)).not.toBeInTheDocument();
@@ -869,6 +993,7 @@ test('закрытие вопроса с ответом, автозагрузк�
   await user.click(screen.getByRole('button', { name: 'Отмена' }));
   expect(liveServices.setQuestionStatus).not.toHaveBeenCalled();
   expect(screen.getByRole('button', close)).toBeEnabled();
+
   await user.click(screen.getByRole('button', { name: 'С ответом' }));
   expect(screen.getByLabelText('Ответ или итог решения')).toHaveValue('');
   await user.type(screen.getByLabelText('Ответ или итог решения'), 'Релиз перенесён на понедельник');
@@ -885,4 +1010,106 @@ test('закрытие вопроса с ответом, автозагрузк�
 
   await user.click(screen.getByText('Закрытые вопросы (1)'));
   expect(screen.getByText(/Релиз перенесён на понедельник/)).toBeVisible();
+});
+
+test.each([
+  ['403', 'Недостаточно прав (HTTP 403)'],
+  ['500', 'Ошибка сервера (HTTP 500)'],
+])('ошибка %s при setQuestionStatus оставляет вопрос открытым и показывает сообщение об ошибке', async (_code, message) => {
+  const user = userEvent.setup();
+  const openQ = {
+    id: 'q-err',
+    meetingId: 'm1',
+    meetingTitle: 'Планёрка',
+    text: 'Нужен ли резерв?',
+    status: 'open' as const,
+    revision: 1,
+  };
+  const services = {
+    listMeetings: jest.fn().mockResolvedValue([{ id: 'm1', title: 'Планёрка' }]),
+    listTasks: jest.fn().mockResolvedValue([]),
+    listQuestions: jest.fn().mockResolvedValue([openQ]),
+    setQuestionStatus: jest.fn().mockRejectedValue(new Error(message)),
+  };
+
+  render(
+    <Screen
+      context={{
+        basePath: '/',
+        services,
+        asOfDate: '2026-12-11',
+        embedded: true,
+        auth: { role: 'member' },
+      }}
+    />,
+  );
+
+  expect(await screen.findByText('Нужен ли резерв?')).toBeVisible();
+  expectSummaryCounts(0, 0, 1);
+
+  await user.click(screen.getByRole('button', { name: 'Закрыть вопрос: Нужен ли резерв?' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(message);
+  expectSummaryCounts(0, 0, 1);
+  expect(screen.getByRole('button', { name: 'Закрыть вопрос: Нужен ли резерв?' })).toBeEnabled();
+});
+
+test('отключённый от DOM экран в warm-cache не запускает перезагрузку по focus и visibilitychange', async () => {
+  const services = {
+    listMeetings: jest.fn().mockResolvedValue([]),
+    listTasks: jest.fn().mockResolvedValue([]),
+    listQuestions: jest.fn().mockResolvedValue([]),
+    setQuestionStatus: jest.fn(),
+  };
+
+  const { container, unmount } = render(
+    <Screen context={{ basePath: '/', services, embedded: true }} />,
+  );
+  await screen.findByRole('heading', { name: 'Сводка команды' });
+  expect(services.listTasks).toHaveBeenCalledTimes(1);
+
+  const parent = container.parentElement!;
+  container.remove();
+  expect(container.isConnected).toBe(false);
+
+  await act(async () => {
+    window.dispatchEvent(new Event('focus'));
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  expect(services.listTasks).toHaveBeenCalledTimes(1);
+
+  parent.appendChild(container);
+  expect(container.isConnected).toBe(true);
+
+  await act(async () => {
+    window.dispatchEvent(new Event('focus'));
+  });
+  expect(services.listTasks).toHaveBeenCalledTimes(2);
+  unmount();
+});
+
+test('некорректная календарная дата срока отображается как «Срок не указан» и не вызывает сбой', async () => {
+  const services = {
+    listMeetings: jest.fn().mockResolvedValue([{ id: 'm1', title: 'Планёрка' }]),
+    listTasks: jest.fn().mockResolvedValue([
+      {
+        id: 't-bad',
+        meetingId: 'm1',
+        meetingTitle: 'Планёрка',
+        title: 'Поручение с битой датой',
+        assignee: 'Анна',
+        dueDate: '2026-02-31',
+        status: 'todo' as const,
+        assignmentState: 'pending' as const,
+      },
+    ]),
+    listQuestions: jest.fn().mockResolvedValue([]),
+    setQuestionStatus: jest.fn(),
+  };
+
+  render(<Screen context={{ basePath: '/', services, asOfDate: '2026-99-99', embedded: true }} />);
+  const unconfirmed = await screen.findByRole('region', { name: 'Без подтверждения' });
+  expect(within(unconfirmed).getByText('Поручение с битой датой')).toBeVisible();
+  expect(within(unconfirmed).getByText(/Срок не указан/)).toBeVisible();
+  expect(within(unconfirmed).queryByText(/31\.02\.2026/)).not.toBeInTheDocument();
 });

@@ -1,8 +1,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Screen from '../src/Screen';
-import { calendarDate } from '../src/standData';
+import type { FollowupDigest } from '../src/followup';
 
+const FIXED_AS_OF_DATE = '2026-12-14';
 const originalFetch = globalThis.fetch;
 const originalClipboard = navigator.clipboard;
 
@@ -27,7 +28,7 @@ function mockClipboard() {
 describe('Follow-up Digest UI & aiParse toggle', () => {
   test('в stand-режиме собирает live-дайджест, рендерит секции и ссылки', async () => {
     const user = userEvent.setup();
-    const asOfDate = calendarDate(new Date());
+    const asOfDate = FIXED_AS_OF_DATE;
     const fetcher = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url === '/api/session') {
@@ -141,7 +142,7 @@ describe('Follow-up Digest UI & aiParse toggle', () => {
     });
     globalThis.fetch = fetcher;
 
-    render(<Screen mode="stand" />);
+    render(<Screen mode="stand" context={{ asOfDate }} />);
     await screen.findByText('Закрыть смету');
     const digestRegion = screen.getByRole('region', { name: 'Дайджест для отправки' });
 
@@ -241,7 +242,7 @@ describe('Follow-up Digest UI & aiParse toggle', () => {
 
   test('при aiParseEnabled={false} и ?ff_aiParse=0 отправляет mode=manual и показывает чистое уведомление без упоминания модели', async () => {
     const user = userEvent.setup();
-    const asOfDate = calendarDate(new Date());
+    const asOfDate = FIXED_AS_OF_DATE;
     const fetcher = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url === '/api/session') return { ok: true, status: 200, json: async () => ({ ok: true }) } as Response;
@@ -268,7 +269,7 @@ describe('Follow-up Digest UI & aiParse toggle', () => {
     });
     globalThis.fetch = fetcher;
 
-    const { unmount } = render(<Screen mode="stand" aiParseEnabled={false} />);
+    const { unmount } = render(<Screen mode="stand" aiParseEnabled={false} context={{ asOfDate }} />);
     await screen.findByText('Авторазбор отключён — дайджест собирается по данным команды.');
     const digestRegion = screen.getByRole('region', { name: 'Дайджест для отправки' });
     expect(
@@ -284,7 +285,7 @@ describe('Follow-up Digest UI & aiParse toggle', () => {
 
     fetcher.mockClear();
     window.history.replaceState({}, '', '/?ff_aiParse=0');
-    render(<Screen mode="stand" />);
+    render(<Screen mode="stand" context={{ asOfDate }} />);
     await screen.findByText('Авторазбор отключён — дайджест собирается по данным команды.');
     const queryDigestRegion = screen.getByRole('region', { name: 'Дайджест для отправки' });
     expect(
@@ -550,7 +551,7 @@ describe('Follow-up Digest UI & aiParse toggle', () => {
 
   test('повторные ссылки на одну задачу сохраняют оба риска после обновления дайджеста', async () => {
     const user = userEvent.setup();
-    const asOfDate = calendarDate(new Date());
+    const asOfDate = FIXED_AS_OF_DATE;
     globalThis.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url === '/api/session') return { ok: true, status: 200, json: async () => ({ ok: true }) } as Response;
@@ -581,7 +582,7 @@ describe('Follow-up Digest UI & aiParse toggle', () => {
       throw new Error(`Unexpected fetch: ${url}`);
     });
 
-    render(<Screen mode="stand" />);
+    render(<Screen mode="stand" context={{ asOfDate }} />);
     const digest = within(await screen.findByRole('region', { name: 'Дайджест для отправки' }));
     for (const name of ['Собрать дайджест', 'Обновить дайджест']) {
       await user.click(digest.getByRole('button', { name }));
@@ -650,5 +651,164 @@ describe('Follow-up Digest UI & aiParse toggle', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  test('смена области во время POST /api/followup/digest отменяет запрос через AbortSignal и игнорирует устаревший ответ', async () => {
+    const user = userEvent.setup();
+    let capturedSignal: AbortSignal | null | undefined;
+    let resolveDigestFetch!: (value: Response) => void;
+    const liveServices = {
+      listMeetings: jest.fn().mockResolvedValue([
+        { id: 'm1', title: 'Смета' },
+        { id: 'm2', title: 'Договор' },
+      ]),
+      listTasks: jest.fn().mockResolvedValue([]),
+      listQuestions: jest.fn().mockResolvedValue([]),
+      setQuestionStatus: jest.fn(),
+    };
+    globalThis.fetch = jest.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(input)).toBe('https://replica.readmepls.ru/api/followup/digest');
+      capturedSignal = init?.signal;
+      return new Promise<Response>((resolve) => {
+        resolveDigestFetch = resolve;
+      });
+    });
+
+    render(
+      <Screen
+        context={{
+          basePath: '/',
+          apiBaseUrl: 'https://replica.readmepls.ru/api',
+          auth: { role: 'owner' },
+          services: liveServices,
+          asOfDate: FIXED_AS_OF_DATE,
+          embedded: true,
+        }}
+      />,
+    );
+
+    const digestRegion = await screen.findByRole('region', { name: 'Дайджест для отправки' });
+    await user.click(within(digestRegion).getByRole('button', { name: 'Собрать дайджест' }));
+    expect(capturedSignal).toBeDefined();
+    expect(capturedSignal?.aborted).toBe(false);
+
+    await user.click(screen.getByRole('combobox', { name: 'Область сводки' }));
+    await user.click(screen.getByRole('option', { name: 'Договор' }));
+    expect(capturedSignal?.aborted).toBe(true);
+
+    await act(async () => {
+      resolveDigestFetch({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          scopeTitle: 'Все встречи команды',
+          asOfDate: FIXED_AS_OF_DATE,
+          headline: 'Устаревший дайджест всех встреч',
+          highlights: [],
+          risks: [],
+          nextSteps: [],
+          shareText: 'Устаревший дайджест всех встреч',
+          mode: 'live',
+        }),
+      } as Response);
+    });
+
+    expect(within(digestRegion).queryByText('Устаревший дайджест всех встреч')).not.toBeInTheDocument();
+    expect(within(digestRegion).getByRole('button', { name: 'Собрать дайджест' })).toBeVisible();
+  });
+
+  test('services.generateDigest используется вместо fetch и связывается с context.signal', async () => {
+    const user = userEvent.setup();
+    const fetcher = jest.fn();
+    globalThis.fetch = fetcher;
+    const hostController = new AbortController();
+    let receivedSignal: AbortSignal | undefined;
+    let resolveDigest!: (value: FollowupDigest) => void;
+    const generateDigest = jest.fn(({ signal }: { signal?: AbortSignal }) => {
+      receivedSignal = signal;
+      return new Promise<FollowupDigest>((resolve) => {
+        resolveDigest = resolve;
+      });
+    });
+    const services = {
+      listMeetings: jest.fn().mockResolvedValue([{ id: 'm1', title: 'Планёрка' }]),
+      listTasks: jest.fn().mockResolvedValue([]),
+      listQuestions: jest.fn().mockResolvedValue([]),
+      setQuestionStatus: jest.fn(),
+      generateDigest,
+    };
+
+    render(
+      <Screen
+        context={{
+          basePath: '/',
+          auth: { role: 'owner' },
+          signal: hostController.signal,
+          services,
+          asOfDate: FIXED_AS_OF_DATE,
+          embedded: true,
+        }}
+      />,
+    );
+
+    const digestRegion = await screen.findByRole('region', { name: 'Дайджест для отправки' });
+    await user.click(within(digestRegion).getByRole('button', { name: 'Собрать дайджест' }));
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(generateDigest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        meetingId: null,
+        asOfDate: FIXED_AS_OF_DATE,
+        mode: 'live',
+      }),
+    );
+    expect(receivedSignal?.aborted).toBe(false);
+
+    await act(async () => {
+      hostController.abort();
+    });
+    expect(receivedSignal?.aborted).toBe(true);
+
+    await act(async () => {
+      resolveDigest({
+        scopeTitle: 'Все встречи команды',
+        asOfDate: FIXED_AS_OF_DATE,
+        headline: 'Прерванный дайджест',
+        highlights: [],
+        risks: [],
+        nextSteps: [],
+        shareText: 'Прерванный дайджест',
+        mode: 'live',
+      });
+    });
+    expect(within(digestRegion).queryByText('Прерванный дайджест')).not.toBeInTheDocument();
+  });
+
+  test('валидирует ответ host services.generateDigest через parseFollowupDigest и показывает ошибку на битый payload', async () => {
+    const user = userEvent.setup();
+    const services = {
+      listMeetings: jest.fn().mockResolvedValue([{ id: 'm1', title: 'Планёрка' }]),
+      listTasks: jest.fn().mockResolvedValue([]),
+      listQuestions: jest.fn().mockResolvedValue([]),
+      setQuestionStatus: jest.fn(),
+      generateDigest: jest.fn().mockResolvedValue({ headline: 'broken' } as unknown as FollowupDigest),
+    };
+
+    render(
+      <Screen
+        context={{
+          basePath: '/',
+          auth: { role: 'owner' },
+          services,
+          asOfDate: FIXED_AS_OF_DATE,
+          embedded: true,
+        }}
+      />,
+    );
+
+    const digestRegion = await screen.findByRole('region', { name: 'Дайджест для отправки' });
+    await user.click(within(digestRegion).getByRole('button', { name: 'Собрать дайджест' }));
+    expect(await within(digestRegion).findByRole('alert')).toHaveTextContent(
+      'Некорректный ответ /api/followup/digest.',
+    );
   });
 });

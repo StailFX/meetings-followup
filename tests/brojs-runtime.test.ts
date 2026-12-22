@@ -71,7 +71,20 @@ describe('resolveSafeApiBaseUrl', () => {
     expect(resolveSafeApiBaseUrl(undefined, { hostname: 'static.brojs.ru' })).toBe(
       DEFAULT_BROJS_API_BASE,
     );
+    expect(resolveSafeApiBaseUrl(undefined, { hostname: 'IFT-1.BROJS.RU' })).toBe(
+      DEFAULT_BROJS_API_BASE,
+    );
     expect(resolveSafeApiBaseUrl(undefined, { hostname: 'replica.readmepls.ru' })).toBe('/api');
+    expect(resolveSafeApiBaseUrl('/api\r\nX-Injected: 1', { hostname: 'localhost' })).toBe('/api');
+    expect(
+      resolveSafeApiBaseUrl('https://user:pass@replica.readmepls.ru/api', { hostname: 'localhost' }),
+    ).toBe('/api');
+    expect(
+      resolveSafeApiBaseUrl('https://replica.readmepls.ru/api?debug=1', { hostname: 'localhost' }),
+    ).toBe('/api');
+    expect(
+      resolveSafeApiBaseUrl('https://replica.readmepls.ru/api#hash', { hostname: 'localhost' }),
+    ).toBe('/api');
   });
 });
 

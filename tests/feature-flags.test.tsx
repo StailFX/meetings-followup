@@ -38,6 +38,43 @@ test.each([
   expect(screen.queryAllByRole('link', { name: /в повестку/i })).toHaveLength(allowed ? 3 : 0);
 });
 
+test.each([
+  ['owner' as const, undefined, true],
+  ['lead' as const, undefined, true],
+  ['member' as const, undefined, true],
+  ['viewer' as const, undefined, false],
+  ['member' as const, ['question:answer'] as const, true],
+  ['member' as const, [] as const, false],
+  ['viewer' as const, ['question:answer'] as const, true],
+])('права на ответ и закрытие вопросов для роли %s (permissions=%j)', async (role, permissions, allowed) => {
+  const services = {
+    listTasks: jest.fn().mockResolvedValue([]),
+    listQuestions: jest.fn().mockResolvedValue([
+      { id: 'q1', meetingId: 'm1', text: 'Когда релиз?', status: 'open', revision: 1 },
+    ]),
+    setQuestionStatus: jest.fn(),
+  };
+  render(
+    <Screen
+      context={{
+        services,
+        embedded: true,
+        auth: permissions !== undefined ? { role, permissions } : { role },
+        asOfDate: '2026-12-11',
+      }}
+    />,
+  );
+
+  expect(await screen.findByText('Когда релиз?')).toBeVisible();
+  if (allowed) {
+    expect(screen.getByRole('button', { name: 'Закрыть вопрос: Когда релиз?' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'С ответом' })).toBeVisible();
+  } else {
+    expect(screen.queryByRole('button', { name: 'Закрыть вопрос: Когда релиз?' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'С ответом' })).not.toBeInTheDocument();
+  }
+});
+
 describe('Monetization feature flag', () => {
   test('при monetizationEnabled={false} скрывает выбор тарифа и карточку квоты, сохраняя всю сводку команды', async () => {
     const user = userEvent.setup();

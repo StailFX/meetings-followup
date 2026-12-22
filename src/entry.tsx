@@ -1,4 +1,4 @@
-import { createContext, useContext, type ComponentType } from 'react';
+import type { ComponentType } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import {
   loadBrojsRuntime,
@@ -8,42 +8,14 @@ import {
   type BrojsRuntimeConfig,
 } from './brojsRuntime';
 import Screen, { type FollowupContext } from './Screen';
+import {
+  BrojsRuntimeContext,
+  StandaloneFollowup,
+  type StandaloneFollowupProps,
+} from './screen/StandaloneFollowup';
 import { FollowupEmotionProvider } from './theme';
 
 export const contractVersion = 1 as const;
-
-const BrojsRuntimeContext = createContext<BrojsRuntimeConfig | undefined>(undefined);
-
-type StandaloneFollowupProps = {
-  runtime?: BrojsRuntimeConfig;
-};
-
-function StandaloneFollowup({ runtime }: StandaloneFollowupProps = {}) {
-  const contextRuntime = useContext(BrojsRuntimeContext);
-  const effective = runtime ?? contextRuntime;
-
-  return (
-    <FollowupEmotionProvider>
-      <Screen
-        mode="stand"
-        monetizationEnabled={effective?.monetizationEnabled ?? true}
-        aiParseEnabled={effective?.aiParseEnabled ?? true}
-        context={{
-          mode: 'stand',
-          apiBaseUrl: effective?.apiBaseUrl,
-          protocolHref: effective?.protocolHref,
-          boardHref: effective?.boardHref,
-          flags: effective
-            ? {
-                monetization: effective.monetizationEnabled,
-                aiParse: effective.aiParseEnabled,
-              }
-            : undefined,
-        }}
-      />
-    </FollowupEmotionProvider>
-  );
-}
 
 export default { default: StandaloneFollowup };
 
@@ -71,9 +43,7 @@ export function mount(arg1: unknown, arg2?: unknown): { unmount: () => void } | 
     const context = arg2 as FollowupContext | undefined;
     const loc = typeof window !== 'undefined' ? window.location : undefined;
     const apiBaseUrl =
-      context?.apiBaseUrl !== undefined
-        ? resolveSafeApiBaseUrl(context.apiBaseUrl, loc)
-        : undefined;
+      context?.apiBaseUrl !== undefined ? resolveSafeApiBaseUrl(context.apiBaseUrl, loc) : undefined;
     const monetizationEnabled = resolveBooleanFeature(
       'monetization',
       context?.flags?.monetization,
@@ -98,7 +68,7 @@ export function mount(arg1: unknown, arg2?: unknown): { unmount: () => void } | 
         }
       : undefined;
 
-    const root = createRoot(arg1);
+    const root = createRoot(arg1, { identifierPrefix: 'replica-followup-' });
     const effectiveMode = resolvedContext?.services ? undefined : (resolvedContext?.mode ?? 'stand');
     root.render(
       <FollowupEmotionProvider>
@@ -117,7 +87,7 @@ export function mount(arg1: unknown, arg2?: unknown): { unmount: () => void } | 
     unmount();
     const generation = ++standaloneMountGeneration;
     const Component = arg1 as ComponentType<StandaloneFollowupProps>;
-    const root = createRoot(arg2);
+    const root = createRoot(arg2, { identifierPrefix: 'replica-followup-' });
     standaloneRoot = root;
 
     const renderWithRuntime = (runtime: BrojsRuntimeConfig) => {

@@ -1,7 +1,9 @@
-import { buildLocalDigest, getFollowup } from '../src/followup';
-import type { Task } from '../src/followup';
+import { buildLocalDigest, getFollowup, isIsoDate } from '../src/followup';
+import type { Question, Task } from '../src/followup';
 import data from '../fixtures/team_board_sample.json';
 
+const demoTasks = data.tasks as readonly Task[];
+const demoQuestions = data.questions as readonly Question[];
 const ids = (items: { id: string }[]) => items.map((item) => item.id);
 const task = (dueDate: string, patch: Partial<Task> = {}): Task => ({
   id: 'test', meetingId: 'm1', title: 'Поручение', assignee: 'Анна',
@@ -9,7 +11,7 @@ const task = (dueDate: string, patch: Partial<Task> = {}): Task => ({
 });
 
 test('общий пример: одна просрочка, два ближайших поручения и один вопрос', () => {
-  const result = getFollowup(data.tasks, data.questions, data.asOfDate);
+  const result = getFollowup(demoTasks, demoQuestions, data.asOfDate);
   expect(ids(result.overdue)).toEqual(['t2']);
   expect(ids(result.upcoming)).toEqual(['t1', 't3']);
   expect(ids(result.openQuestions)).toEqual(['q1']);
@@ -56,8 +58,8 @@ test.each([
 });
 
 test('закрытие сметы убирает только её из ближайших сроков', () => {
-  const tasks = data.tasks.map((item) => item.id === 't1' ? { ...item, status: 'done' } : item);
-  const result = getFollowup(tasks, data.questions, data.asOfDate);
+  const tasks: Task[] = demoTasks.map((item) => item.id === 't1' ? { ...item, status: 'done' } : item);
+  const result = getFollowup(tasks, demoQuestions, data.asOfDate);
   expect(ids(result.upcoming)).toEqual(['t3']);
   expect(ids(result.overdue)).toEqual(['t2']);
   expect(ids(result.openQuestions)).toEqual(['q1']);
@@ -74,16 +76,6 @@ test('пустые входные данные дают пустые списк�
   });
 });
 
-test('поручение без календарного срока не считается просроченным', () => {
-  const emptyDateTask = {
-    id: 'no-date', meetingId: 'm', title: 'Без срока', assignee: '',
-    dueDate: '', status: 'todo', assignmentState: 'accepted',
-  };
-  const summary = getFollowup([emptyDateTask], [], '2026-12-11');
-  expect(summary.overdue).toEqual([]);
-  expect(summary.upcoming).toEqual([]);
-});
-
 test('поручения без срока (null, пустая строка или невалидная дата) не попадают в просроченные', () => {
   const result = getFollowup([
     task('', { id: 'empty-date' }),
@@ -92,6 +84,25 @@ test('поручения без срока (null, пустая строка ил
   ], [], '2026-12-11');
   expect(result.overdue).toEqual([]);
   expect(result.upcoming).toEqual([]);
+});
+
+test('isIsoDate отклоняет несуществующие календарные даты, и getFollowup не падает с RangeError', () => {
+  expect(isIsoDate('2026-99-99')).toBe(false);
+  expect(isIsoDate('2026-02-31')).toBe(false);
+  expect(isIsoDate('2026-02-29')).toBe(false);
+  expect(isIsoDate('2028-02-29')).toBe(true);
+  expect(isIsoDate('2026-12-11')).toBe(true);
+
+  const tasksWithBadDates = [
+    task('2026-99-99', { id: 'bad-99' }),
+    task('2026-02-31', { id: 'bad-feb' }),
+  ];
+  expect(() => getFollowup(tasksWithBadDates, [], '2026-99-99')).not.toThrow();
+  expect(() => getFollowup(tasksWithBadDates, [], '2026-02-31')).not.toThrow();
+
+  const summary = getFollowup(tasksWithBadDates, [], '2026-12-11');
+  expect(summary.overdue).toEqual([]);
+  expect(summary.upcoming).toEqual([]);
 });
 
 test('непринятые поручения сортируются по важности и сроку, а выполненные исключаются', () => {
@@ -138,11 +149,11 @@ test('при принятии поручение переходит из unconfi
 test('buildLocalDigest формирует детерминированный дайджест с рисками, шагами, вопросами и shareText', () => {
   const followup = getFollowup(
     [
-      ...data.tasks,
+      ...demoTasks,
       task('2026-12-09', { id: 't-rej', title: 'Пересмотреть бюджет', assignmentState: 'rejected' }),
       task('2026-12-12', { id: 't-pend', title: 'Уточнить релиз', assignmentState: 'pending' }),
     ],
-    data.questions,
+    demoQuestions,
     data.asOfDate,
   );
   const digest = buildLocalDigest(followup, 'Все встречи команды', data.asOfDate);
@@ -152,6 +163,7 @@ test('buildLocalDigest формирует детерминированный д�
   expect(digest.asOfDate).toBe('2026-12-11');
   expect(digest.headline).toContain('11.12.2026');
   expect(digest.headline).toContain('просрочено 1');
+  expect(digest.headline).toContain('на ближайшие 7 дней — 2');
   expect(digest.risks.map((item) => item.ref?.id)).toEqual(['t2', 't-rej']);
   expect(digest.nextSteps.map((item) => item.ref?.id)).toEqual(['t-pend', 't1', 't3']);
   expect(digest.highlights).toEqual([
@@ -164,6 +176,17 @@ test('buildLocalDigest формирует детерминированный д�
   expect(digest.shareText).toContain('Риски:');
   expect(digest.shareText).toContain('Ближайшие шаги:');
   expect(digest.shareText).toContain('Фокус и вопросы:');
+});
+
+test.each([
+  ['today' as const, 'на сегодня — 1'],
+  ['7d' as const, 'на ближайшие 7 дней — 2'],
+  ['14d' as const, 'на ближайшие 14 дней — 3'],
+  ['all' as const, 'по всем срокам — 3'],
+])('buildLocalDigest корректно подписывает горизонт %s', (horizon, expectedFragment) => {
+  const followup = getFollowup(demoTasks, demoQuestions, data.asOfDate, horizon);
+  const digest = buildLocalDigest(followup, 'Все встречи команды', data.asOfDate, horizon);
+  expect(digest.headline).toContain(expectedFragment);
 });
 
 test('buildLocalDigest для пустых данных формирует спокойный заголовок и пустые группы', () => {
