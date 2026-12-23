@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Provider } from 'react-redux';
 import { resolveBooleanFeature } from './brojsRuntime';
-import { FollowupView } from './screen/FollowupView';
-import { StandScreen } from './screen/StandScreen';
-import type { ScreenProps } from './screen/types';
+import { FollowupView } from './components/FollowupView';
+import { StandScreen } from './components/StandScreen';
+import type { ScreenProps } from './model/contextTypes';
 import { createFollowupStore, setMonetizationEnabled, setUsedRunsCount } from './store';
 import { FollowupEmotionProvider } from './theme';
 
@@ -15,7 +15,7 @@ export type {
   FollowupContext,
   FollowupServices,
   ScreenProps,
-} from './screen/types';
+} from './model/contextTypes';
 
 export default function Screen({
   mode,

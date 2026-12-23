@@ -1,3 +1,14 @@
+import { getFollowup as modelGetFollowup } from './model/classify';
+import {
+  appHref as modelAppHref,
+  isIsoDate as modelIsIsoDate,
+  sourcePath as modelSourcePath,
+  taskPath as modelTaskPath,
+  todayIsoDate as modelTodayIsoDate,
+} from './model/dates';
+import { buildLocalDigest as modelBuildLocalDigest } from './model/localDigest';
+
+export type { FollowupSummary } from './model/classify';
 export type {
   AssignmentState,
   DigestAgentMeta,
@@ -14,8 +25,12 @@ export type {
   Task,
   TaskStatus,
   UnconfirmedTaskItem,
-} from './domain/types';
+} from './model/types';
 
-export { appHref, isIsoDate, sourcePath, taskPath, todayIsoDate } from './domain/dates';
-export { getFollowup, type FollowupSummary } from './domain/classify';
-export { buildLocalDigest } from './domain/localDigest';
+export const appHref = modelAppHref;
+export const isIsoDate = modelIsIsoDate;
+export const sourcePath = modelSourcePath;
+export const taskPath = modelTaskPath;
+export const todayIsoDate = modelTodayIsoDate;
+export const getFollowup = modelGetFollowup;
+export const buildLocalDigest = modelBuildLocalDigest;

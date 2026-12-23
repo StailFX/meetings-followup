@@ -2,17 +2,16 @@ import type { ComponentType } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import {
   loadBrojsRuntime,
-  resolveBooleanFeature,
   resolveBrojsRuntimeFromModule,
-  resolveSafeApiBaseUrl,
   type BrojsRuntimeConfig,
 } from './brojsRuntime';
-import Screen, { type FollowupContext } from './Screen';
 import {
   BrojsRuntimeContext,
   StandaloneFollowup,
   type StandaloneFollowupProps,
-} from './screen/StandaloneFollowup';
+} from './components/StandaloneFollowup';
+import { isHtmlElement, resolveEmbeddedMountOptions } from './model/mountOptions';
+import Screen, { type FollowupContext } from './Screen';
 import { FollowupEmotionProvider } from './theme';
 
 export const contractVersion = 1 as const;
@@ -21,14 +20,6 @@ export default { default: StandaloneFollowup };
 
 let standaloneRoot: Root | undefined;
 let standaloneMountGeneration = 0;
-
-function isHtmlElement(value: unknown): value is HTMLElement {
-  return (
-    typeof value === 'object'
-    && value !== null
-    && (value as { nodeType?: unknown }).nodeType === 1
-  );
-}
 
 export function mount(
   element: HTMLElement,
@@ -40,36 +31,9 @@ export function mount(
 ): void;
 export function mount(arg1: unknown, arg2?: unknown): { unmount: () => void } | void {
   if (isHtmlElement(arg1)) {
-    const context = arg2 as FollowupContext | undefined;
-    const loc = typeof window !== 'undefined' ? window.location : undefined;
-    const apiBaseUrl =
-      context?.apiBaseUrl !== undefined ? resolveSafeApiBaseUrl(context.apiBaseUrl, loc) : undefined;
-    const monetizationEnabled = resolveBooleanFeature(
-      'monetization',
-      context?.flags?.monetization,
-      loc?.search ?? '',
-      true,
-    );
-    const aiParseEnabled = resolveBooleanFeature(
-      'aiParse',
-      context?.flags?.aiParse,
-      loc?.search ?? '',
-      true,
-    );
-    const resolvedContext: FollowupContext | undefined = context
-      ? {
-          ...context,
-          ...(apiBaseUrl !== undefined ? { apiBaseUrl } : {}),
-          flags: {
-            ...context.flags,
-            monetization: monetizationEnabled,
-            aiParse: aiParseEnabled,
-          },
-        }
-      : undefined;
-
+    const { resolvedContext, effectiveMode, monetizationEnabled, aiParseEnabled } =
+      resolveEmbeddedMountOptions(arg2 as FollowupContext | undefined);
     const root = createRoot(arg1, { identifierPrefix: 'replica-followup-' });
-    const effectiveMode = resolvedContext?.services ? undefined : (resolvedContext?.mode ?? 'stand');
     root.render(
       <FollowupEmotionProvider>
         <Screen

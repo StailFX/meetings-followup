@@ -30,3 +30,4 @@ export const useFollowupDispatch: () => AppDispatch = useDispatch;
 export const useFollowupSelector: TypedUseSelectorHook<RootState> = useSelector;
 
 export * from './followupSlice';
+export * from './followupSelectors';

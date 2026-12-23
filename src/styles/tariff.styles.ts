@@ -1,7 +1,7 @@
 import { css } from '@emotion/react';
 import styled from '@emotion/styled';
-import { SectionCard } from './layout.styles';
 import { resolveTheme } from './primitives.styles';
+import { SectionCard } from './sections.styles';
 
 export const PlanUpgradeBanner = styled.div`
   ${({ theme }) => {

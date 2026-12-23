@@ -163,6 +163,32 @@ test('если sessionStorage недоступен, sessionToken хранитс�
   });
 });
 
+test('если sessionStorage недоступен, 401 очищает memorySessionToken перед повторным запросом /session', async () => {
+  jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new Error('QuotaExceeded');
+  });
+  let expireOnce = false;
+  const fetcher = jest.fn().mockImplementation((url: string) => {
+    if (url.endsWith('/session')) {
+      return Promise.resolve(response({ ok: true, sessionToken: expireOnce ? 'mem-tok-2' : 'mem-tok-1' }));
+    }
+    if (expireOnce) {
+      expireOnce = false;
+      return Promise.resolve(response({}, 401));
+    }
+    return Promise.resolve(response({ tasks: [], questions: [] }));
+  });
+  const client = createStandClient(fetcher, { apiBaseUrl: DEFAULT_BROJS_API_BASE });
+  await client.listTasks();
+  expireOnce = true;
+  await expect(client.listTasks()).rejects.toThrow('Сессия истекла');
+  fetcher.mockClear();
+
+  await client.listTasks();
+  const sessionCall = fetcher.mock.calls.find(([url]) => String(url).endsWith('/session'));
+  expect(sessionCall?.[1]?.headers).toBeUndefined();
+});
+
 test.each(['/runs', '/tasks', '/questions'])('401 на %s передаётся хосту без создания сессии', async (path) => {
   const onUnauthorized = jest.fn();
   const fetcher = jest.fn(async (url: RequestInfo | URL) =>

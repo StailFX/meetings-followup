@@ -1,15 +1,16 @@
 import {
-  BROJS_VIRTUAL_MODULE_URL,
+  BROJS_VIRTUAL_MODULE_URL as UI_BROJS_VIRTUAL_MODULE_URL,
   isBrojsHost,
   loadBrojsVirtualModule,
-  readFeatureFlag,
-  resolveBooleanFeature,
+  resolveBooleanFeature as uiResolveBooleanFeature,
   resolveSafeApiBaseUrl as resolveUiSafeApiBaseUrl,
   resolveSafeNavigationHref,
   type BrojsVirtualModule,
 } from '@replica/ui/runtime';
+import { AI_PARSE_APPS, MONETIZATION_APPS, readBrojsFeature, safeCall } from './client/brojsFeatures';
 
-export { BROJS_VIRTUAL_MODULE_URL, resolveBooleanFeature };
+export const BROJS_VIRTUAL_MODULE_URL = UI_BROJS_VIRTUAL_MODULE_URL;
+export const resolveBooleanFeature = uiResolveBooleanFeature;
 export type { BrojsVirtualModule };
 
 export const TRUSTED_API_ORIGIN = 'https://replica.readmepls.ru';
@@ -28,40 +29,6 @@ declare global {
   interface Window {
     System?: { import?: (specifier: string) => Promise<unknown> };
   }
-}
-
-const MONETIZATION_APPS = ['meetings-followup', 'meetings-intake'] as const;
-const AI_PARSE_APPS = ['meetings-followup', 'meetings-protocol', 'meetings-intake', 'les', 'Les'] as const;
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-const safeCall = <T,>(fn: () => T): T | undefined => {
-  try { return fn(); } catch { return undefined; }
-};
-
-function readBrojsFeature(
-  vm: BrojsVirtualModule | undefined,
-  featureMaps: Map<string, Record<string, unknown> | undefined>,
-  apps: readonly string[],
-  key: string,
-  stopOnEmptyMap: boolean,
-): unknown {
-  let hasFeatureMap = false;
-  for (const app of apps) {
-    if (!featureMaps.has(app)) {
-      const rawMap = safeCall(() => vm?.getFeatures?.(app));
-      featureMaps.set(app, isRecord(rawMap) ? rawMap : undefined);
-    }
-    const featureMap = featureMaps.get(app);
-    const value =
-      safeCall(() => vm?.getFeatureValue?.(app, key))
-      ?? (featureMap ? readFeatureFlag(featureMap, key) : undefined);
-    if (value !== undefined && value !== null) return value;
-    if (featureMap) {
-      if (stopOnEmptyMap) return false;
-      hasFeatureMap = true;
-    }
-  }
-  return hasFeatureMap ? false : undefined;
 }
 
 export function resolveSafeApiBaseUrl(
