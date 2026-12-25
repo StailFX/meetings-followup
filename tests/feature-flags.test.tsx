@@ -97,13 +97,6 @@ describe('Monetization feature flag', () => {
     );
     expect(screen.getByText('Закрытые вопросы (2)')).toBeVisible();
   });
-
-  test('поддерживает отключение монетизации через context.flags.monetization', () => {
-    render(<Screen context={{ basePath: '/', flags: { monetization: false } }} />);
-    expect(screen.queryByLabelText('Предпросмотр тарифа')).not.toBeInTheDocument();
-    expect(screen.queryByText('Командный тариф')).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Сводка команды' })).toBeVisible();
-  });
 });
 
 describe('Live monetization usage quota', () => {

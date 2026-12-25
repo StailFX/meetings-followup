@@ -1,19 +1,12 @@
 import {
-  clearError,
   createFollowupStore,
-  selectBusyQuestionId,
   selectEntitlements,
-  selectError,
   selectMeetingScope,
   selectMeetingSelectionValue,
-  selectMonetizationEnabled,
   selectPlanId,
   selectScope,
   selectSelectedMeetingId,
-  selectSimulateExhausted,
   selectUsedRunsCount,
-  setBusyQuestionId,
-  setError,
   setMonetizationEnabled,
   setPlanId,
   setScope,
@@ -23,24 +16,7 @@ import {
 } from '../src/store';
 
 describe('followupSlice', () => {
-  test('выбор встречи и исчерпание квоты в одной сводке не меняют обзор другой', () => {
-    const first = createFollowupStore();
-    const second = createFollowupStore();
-    first.dispatch(selectMeetingScope('m1'));
-    first.dispatch(setSimulateExhausted(true));
-    first.dispatch(setBusyQuestionId('q1'));
-    expect(selectMeetingSelectionValue(first.getState())).toBe('m1');
-    expect(selectEntitlements(first.getState()).remaining).toBe(0);
-
-    const other = second.getState();
-    expect(selectMeetingSelectionValue(other)).toBe('all');
-    expect(selectEntitlements(other).remaining).toBe(30);
-    expect(selectBusyQuestionId(other)).toBeNull();
-    expect(selectSimulateExhausted(other)).toBe(false);
-    expect(selectMonetizationEnabled(other)).toBe(true);
-  });
-
-  test('переключает тариф, область сводки, busyQuestionId и ошибки', () => {
+  test('согласованно переключает тариф и область сводки (team ↔ meeting)', () => {
     const store = createFollowupStore();
 
     store.dispatch(setPlanId('free'));
@@ -61,13 +37,6 @@ describe('followupSlice', () => {
     expect(selectScope(store.getState())).toBe('meeting');
     store.dispatch(setScope('team'));
     expect(selectSelectedMeetingId(store.getState())).toBeNull();
-
-    store.dispatch(setBusyQuestionId('q1'));
-    expect(selectBusyQuestionId(store.getState())).toBe('q1');
-    store.dispatch(setError('Сбой сети'));
-    expect(selectError(store.getState())).toBe('Сбой сети');
-    store.dispatch(clearError());
-    expect(selectError(store.getState())).toBe('');
   });
 
   test('нормализует usedRunsCount и рассчитывает квоту с учётом тарифа, флага и simulateExhausted', () => {

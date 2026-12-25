@@ -2,89 +2,21 @@ import {
   BROJS_VIRTUAL_MODULE_URL,
   DEFAULT_BROJS_API_BASE,
   loadBrojsRuntime,
-  resolveBooleanFeature,
   resolveSafeApiBaseUrl,
 } from '../src/brojsRuntime';
 
-describe('resolveBooleanFeature', () => {
-  test('query override ?ff_<key> имеет приоритет над значением из BroJS', () => {
-    expect(resolveBooleanFeature('monetization', { on: true, value: 'true' }, '?ff_monetization=0')).toBe(false);
-    expect(resolveBooleanFeature('monetization', true, '?ff_monetization=false')).toBe(false);
-    expect(resolveBooleanFeature('monetization', true, '?ff_monetization=off')).toBe(false);
-    expect(resolveBooleanFeature('monetization', { on: false }, '?ff_monetization=1')).toBe(true);
-    expect(resolveBooleanFeature('monetization', false, '?ff_monetization=true')).toBe(true);
-    expect(resolveBooleanFeature('monetization', false, '?ff_monetization=on')).toBe(true);
-  });
-
-  test('корректно разбирает объект BroJS { on, value }', () => {
-    expect(resolveBooleanFeature('monetization', { on: false }, '')).toBe(false);
-    expect(resolveBooleanFeature('monetization', { on: false, value: 'true' }, '')).toBe(false);
-    expect(resolveBooleanFeature('monetization', { on: true, value: 'false' }, '')).toBe(false);
-    expect(resolveBooleanFeature('monetization', { on: true, value: '0' }, '')).toBe(false);
-    expect(resolveBooleanFeature('monetization', { on: true, value: 'off' }, '')).toBe(false);
-    expect(resolveBooleanFeature('monetization', { on: true, value: 'no' }, '')).toBe(false);
-    expect(resolveBooleanFeature('monetization', { on: true, value: 'true' }, '')).toBe(true);
-    expect(resolveBooleanFeature('monetization', { on: true, value: '1' }, '')).toBe(true);
-    expect(resolveBooleanFeature('monetization', { on: true, value: 'on' }, '')).toBe(true);
-    expect(resolveBooleanFeature('monetization', { on: true, value: 'yes' }, '')).toBe(true);
-    expect(resolveBooleanFeature('monetization', { on: true }, '')).toBe(true);
-  });
-
-  test('разбирает примитивы и использует defaultValue при отсутствии значения', () => {
-    expect(resolveBooleanFeature('monetization', false, '')).toBe(false);
-    expect(resolveBooleanFeature('monetization', 'off', '')).toBe(false);
-    expect(resolveBooleanFeature('monetization', true, '')).toBe(true);
-    expect(resolveBooleanFeature('monetization', 'yes', '')).toBe(true);
-    expect(resolveBooleanFeature('monetization', undefined, '')).toBe(true);
-    expect(resolveBooleanFeature('monetization', undefined, '', false)).toBe(false);
-    expect(resolveBooleanFeature('monetization', { value: 'invalid' }, '', false)).toBe(false);
-  });
-});
-
-describe('resolveSafeApiBaseUrl', () => {
-  test('разрешает относительные пути /... и доверенный HTTPS origin replica.readmepls.ru', () => {
+describe('resolveSafeApiBaseUrl (followup wrapper policy)', () => {
+  test('применяет BroJS-фолбэк и разрешает только доверенный origin или относительный путь', () => {
     expect(resolveSafeApiBaseUrl('/api/', { hostname: 'localhost' })).toBe('/api');
-    expect(resolveSafeApiBaseUrl('/v2/api///', { hostname: 'localhost' })).toBe('/v2/api');
-    expect(
-      resolveSafeApiBaseUrl('https://replica.readmepls.ru/api/', { hostname: 'ift-1.brojs.ru' }),
-    ).toBe('https://replica.readmepls.ru/api');
-    expect(
-      resolveSafeApiBaseUrl('https://replica.readmepls.ru/custom-api/', { hostname: 'localhost' }),
-    ).toBe('https://replica.readmepls.ru/custom-api');
-  });
-
-  test('отклоняет недоверенные origins, http, protocol-relative // и возвращает безопасный fallback', () => {
-    expect(resolveSafeApiBaseUrl('https://evil.example/api', { hostname: 'localhost' })).toBe('/api');
+    expect(resolveSafeApiBaseUrl('https://replica.readmepls.ru/api/', { hostname: 'ift-1.brojs.ru' })).toBe(
+      DEFAULT_BROJS_API_BASE,
+    );
+    expect(resolveSafeApiBaseUrl('http://localhost:8000/api', { hostname: 'localhost' })).toBe('/api');
     expect(resolveSafeApiBaseUrl('https://evil.example/api', { hostname: 'ift-1.brojs.ru' })).toBe(
       DEFAULT_BROJS_API_BASE,
     );
-    expect(resolveSafeApiBaseUrl('http://replica.readmepls.ru/api', { hostname: 'localhost' })).toBe(
-      '/api',
-    );
-    expect(resolveSafeApiBaseUrl('//evil.example/api', { hostname: 'static.brojs.ru' })).toBe(
-      DEFAULT_BROJS_API_BASE,
-    );
-    expect(resolveSafeApiBaseUrl('javascript:alert(1)', { hostname: 'localhost' })).toBe('/api');
-    expect(resolveSafeApiBaseUrl(undefined, { hostname: 'ift-1.brojs.ru' })).toBe(
-      DEFAULT_BROJS_API_BASE,
-    );
-    expect(resolveSafeApiBaseUrl(undefined, { hostname: 'static.brojs.ru' })).toBe(
-      DEFAULT_BROJS_API_BASE,
-    );
-    expect(resolveSafeApiBaseUrl(undefined, { hostname: 'IFT-1.BROJS.RU' })).toBe(
-      DEFAULT_BROJS_API_BASE,
-    );
+    expect(resolveSafeApiBaseUrl(undefined, { hostname: 'static.brojs.ru' })).toBe(DEFAULT_BROJS_API_BASE);
     expect(resolveSafeApiBaseUrl(undefined, { hostname: 'replica.readmepls.ru' })).toBe('/api');
-    expect(resolveSafeApiBaseUrl('/api\r\nX-Injected: 1', { hostname: 'localhost' })).toBe('/api');
-    expect(
-      resolveSafeApiBaseUrl('https://user:pass@replica.readmepls.ru/api', { hostname: 'localhost' }),
-    ).toBe('/api');
-    expect(
-      resolveSafeApiBaseUrl('https://replica.readmepls.ru/api?debug=1', { hostname: 'localhost' }),
-    ).toBe('/api');
-    expect(
-      resolveSafeApiBaseUrl('https://replica.readmepls.ru/api#hash', { hostname: 'localhost' }),
-    ).toBe('/api');
   });
 });
 

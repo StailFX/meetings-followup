@@ -27,6 +27,12 @@ export function createSessionTransport(options: StandClientOptions) {
   const resetUnauthorized = () => { unauthorized = false; };
   const tokenStore = createSessionTokenStore(resetUnauthorized);
 
+  const notifyUnauthorized = () => {
+    if (unauthorized) return;
+    unauthorized = true;
+    options.onUnauthorized?.();
+  };
+
   async function request(
     subpath: string,
     params: { signal?: AbortSignal; body?: object } = {},
@@ -51,20 +57,12 @@ export function createSessionTransport(options: StandClientOptions) {
     const response = await fetcher(url, init);
     if (response.status === 401) {
       if (!options.hostSession) { session = undefined; tokenStore.clear(); }
-      if (!unauthorized && !params.signal?.aborted) {
-        unauthorized = true;
-        options.onUnauthorized?.();
-      }
+      if (!params.signal?.aborted) notifyUnauthorized();
       throw new SessionExpired('Сессия истекла. Войдите снова.');
     }
-    if (!response.ok) {
-      throw new Error(await readErrorMessage(response, url));
-    }
-    try {
-      return await response.json();
-    } catch {
-      throw new Error(`Сервер вернул не JSON для ${url}. Проверьте настройку /api.`);
-    }
+    if (!response.ok) throw new Error(await readErrorMessage(response, url));
+    try { return await response.json(); }
+    catch { throw new Error(`Сервер вернул не JSON для ${url}. Проверьте настройку /api.`); }
   }
 
   function ensureSession(): Promise<void> {
@@ -73,15 +71,15 @@ export function createSessionTransport(options: StandClientOptions) {
       session = request('/session')
         .then((value) => {
           if (!isRecord(value) || value.ok !== true) throw new Error('Не удалось создать сессию.');
-          if (typeof value.sessionToken === 'string' && value.sessionToken.length > 0) {
-            tokenStore.save(value.sessionToken);
+          if (value.authenticated === false) {
+            tokenStore.clear();
+            notifyUnauthorized();
+            throw new SessionExpired('Сессия истекла. Войдите снова.');
           }
+          if (typeof value.sessionToken === 'string' && value.sessionToken.length > 0) tokenStore.save(value.sessionToken);
           resetUnauthorized();
         })
-        .catch((error: unknown) => {
-          session = undefined;
-          throw error;
-        });
+        .catch((error: unknown) => { session = undefined; throw error; });
     }
     return session;
   }

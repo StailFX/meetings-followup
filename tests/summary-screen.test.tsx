@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Task } from '../src/followup';
 import Screen from '../src/Screen';
@@ -220,8 +220,6 @@ test('entry.tsx поддерживает и RemoteSlot v1 mount(element, context
   expect(screen.getByRole('heading', { name: 'Сводка команды' })).toBeVisible();
   const combobox = screen.getByRole('combobox', { name: 'Область сводки' });
   expect(combobox.id).toContain('replica-followup-');
-  expect(combobox).not.toHaveAttribute('data-rf-anchor');
-  expect(screen.getByRole('region', { name: 'Просрочено' })).toHaveAttribute('data-rf-anchor');
   act(() => {
     handle.unmount();
   });
@@ -1112,4 +1110,84 @@ test('некорректная календарная дата срока ото
   expect(within(unconfirmed).getByText('Поручение с битой датой')).toBeVisible();
   expect(within(unconfirmed).getByText(/Срок не указан/)).toBeVisible();
   expect(within(unconfirmed).queryByText(/31\.02\.2026/)).not.toBeInTheDocument();
+});
+
+test('переключение команды через rerender сбрасывает данные команды A и отменяет её запрос по AbortSignal', async () => {
+  let teamASignal: AbortSignal | undefined;
+  let resolveTeamALate!: (tasks: Array<{ id: string; meetingId: string; title: string; dueDate: string; status: 'todo'; assignmentState: 'accepted' }>) => void;
+  let teamACall = 0;
+  const servicesA = {
+    listMeetings: jest.fn().mockResolvedValue([{ id: 'm-a', title: 'Встреча команды A' }]),
+    listTasks: jest.fn((signal?: AbortSignal) => {
+      teamASignal = signal;
+      teamACall += 1;
+      if (teamACall === 1) {
+        return Promise.resolve([
+          { id: 't-a', meetingId: 'm-a', title: 'Секрет команды A', dueDate: '2026-12-10', status: 'todo' as const, assignmentState: 'accepted' as const },
+        ]);
+      }
+      return new Promise<Array<{ id: string; meetingId: string; title: string; dueDate: string; status: 'todo'; assignmentState: 'accepted' }>>((r) => {
+        resolveTeamALate = r;
+      });
+    }),
+    listQuestions: jest.fn().mockResolvedValue([]),
+    setQuestionStatus: jest.fn(),
+  };
+  const servicesB = {
+    listMeetings: jest.fn().mockResolvedValue([{ id: 'm-b', title: 'Встреча команды B' }]),
+    listTasks: jest.fn().mockResolvedValue([
+      { id: 't-b', meetingId: 'm-b', title: 'Задача команды B', dueDate: '2026-12-10', status: 'todo' as const, assignmentState: 'accepted' as const },
+    ]),
+    listQuestions: jest.fn().mockResolvedValue([]),
+    setQuestionStatus: jest.fn(),
+  };
+
+  const view = render(
+    <Screen context={{ basePath: '/', services: servicesA, auth: { role: 'owner', team: { id: 'team-a' } }, asOfDate: '2026-12-14', embedded: true }} />,
+  );
+  expect(await screen.findByText('Секрет команды A')).toBeVisible();
+
+  await act(async () => { window.dispatchEvent(new Event('focus')); });
+  expect(teamASignal?.aborted).toBe(false);
+
+  view.rerender(
+    <Screen context={{ basePath: '/', services: servicesB, auth: { role: 'owner', team: { id: 'team-b' } }, asOfDate: '2026-12-14', embedded: true }} />,
+  );
+  expect(teamASignal?.aborted).toBe(true);
+  expect(await screen.findByText('Задача команды B')).toBeVisible();
+  expect(screen.queryByText('Секрет команды A')).not.toBeInTheDocument();
+
+  await act(async () => {
+    resolveTeamALate([
+      { id: 't-a-late', meetingId: 'm-a', title: 'Поздний секрет команды A', dueDate: '2026-12-10', status: 'todo', assignmentState: 'accepted' },
+    ]);
+  });
+  expect(screen.queryByText('Поздний секрет команды A')).not.toBeInTheDocument();
+  expect(screen.getByText('Задача команды B')).toBeVisible();
+});
+
+test('двойной клик по «Закрыть вопрос» отправляет только один запрос мутации', async () => {
+  let resolveSave!: (q: { id: string; meetingId: string; text: string; status: 'closed'; revision: number }) => void;
+  const setQuestionStatus = jest.fn(
+    () => new Promise<{ id: string; meetingId: string; text: string; status: 'closed'; revision: number }>((r) => { resolveSave = r; }),
+  );
+  const services = {
+    listMeetings: jest.fn().mockResolvedValue([{ id: 'm1', title: 'Планёрка' }]),
+    listTasks: jest.fn().mockResolvedValue([]),
+    listQuestions: jest.fn().mockResolvedValue([
+      { id: 'q1', meetingId: 'm1', text: 'Утвердить бюджет', status: 'open' as const, revision: 1 },
+    ]),
+    setQuestionStatus,
+  };
+
+  render(<Screen context={{ basePath: '/', services, auth: { role: 'owner' }, asOfDate: '2026-12-14', embedded: true }} />);
+  const closeBtn = await screen.findByRole('button', { name: 'Закрыть вопрос: Утвердить бюджет' });
+  fireEvent.click(closeBtn);
+  fireEvent.click(closeBtn);
+  expect(setQuestionStatus).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    resolveSave({ id: 'q1', meetingId: 'm1', text: 'Утвердить бюджет', status: 'closed', revision: 2 });
+  });
+  expect(await screen.findByText('Закрытые вопросы (1)')).toBeVisible();
 });

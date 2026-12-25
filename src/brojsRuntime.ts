@@ -1,5 +1,6 @@
 import {
   BROJS_VIRTUAL_MODULE_URL as UI_BROJS_VIRTUAL_MODULE_URL,
+  TRUSTED_API_ORIGIN,
   isBrojsHost,
   loadBrojsVirtualModule,
   resolveBooleanFeature as uiResolveBooleanFeature,
@@ -13,8 +14,8 @@ export const BROJS_VIRTUAL_MODULE_URL = UI_BROJS_VIRTUAL_MODULE_URL;
 export const resolveBooleanFeature = uiResolveBooleanFeature;
 export type { BrojsVirtualModule };
 
-export const TRUSTED_API_ORIGIN = 'https://replica.readmepls.ru';
-export const DEFAULT_BROJS_API_BASE = 'https://replica.readmepls.ru/api';
+export { TRUSTED_API_ORIGIN };
+export const DEFAULT_BROJS_API_BASE = `${TRUSTED_API_ORIGIN}/api`;
 
 export type BrojsLocationLike = { hostname?: string; search?: string };
 export type BrojsRuntimeConfig = {

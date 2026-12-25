@@ -1,4 +1,5 @@
 import { buildLocalDigest, getFollowup, isIsoDate } from '../src/followup';
+import { selectMeetingItems } from '../src/model/demoPlan';
 import type { Question, Task } from '../src/followup';
 import data from '../fixtures/team_board_sample.json';
 
@@ -201,4 +202,11 @@ test('buildLocalDigest для пустых данных формирует сп�
   expect(digest.shareText).toBe(
     'Сводка: Планёрка (14.12.2026)\nНа 14.12.2026: критичных рисков, просрочек и открытых вопросов нет.',
   );
+});
+
+test('selectMeetingItems фильтрует по встрече, сохраняет все при null и возвращает [] для неизвестного ID', () => {
+  expect(selectMeetingItems(demoTasks, 'm2').map((item) => item.id)).toEqual(['t2', 't5']);
+  expect(selectMeetingItems(demoQuestions, 'm2')).toEqual([]);
+  expect(selectMeetingItems(demoTasks, null)).toEqual(demoTasks);
+  expect(selectMeetingItems(demoTasks, 'missing')).toEqual([]);
 });

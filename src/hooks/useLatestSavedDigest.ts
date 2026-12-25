@@ -34,7 +34,9 @@ export function useLatestSavedDigest({
           );
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        // Best-effort hydration of the latest saved digest; generation remains available manually.
+      });
     return () => {
       cancelled = true;
     };

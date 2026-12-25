@@ -29,18 +29,15 @@ export function resolveEffectiveScope(
   teamOverview: boolean,
 ): { effectiveSelection: string; meetingId: string | null } {
   const hasSelectedMeeting = meetings.some((meeting) => meeting.id === meetingSelection);
-  const effectiveSelection =
-    !teamOverview && (meetingSelection === 'all' || !hasSelectedMeeting)
-      ? (meetings[0]?.id ?? '')
-      : meetingSelection === 'all' || hasSelectedMeeting
-        ? meetingSelection
-        : 'all';
-  const meetingId =
-    effectiveSelection === 'all'
-      ? null
-      : effectiveSelection === ''
-        ? '__empty__'
-        : effectiveSelection;
+  let effectiveSelection: string;
+  if (!teamOverview && (meetingSelection === 'all' || !hasSelectedMeeting)) {
+    effectiveSelection = meetings[0]?.id ?? '';
+  } else if (meetingSelection === 'all' || hasSelectedMeeting) {
+    effectiveSelection = meetingSelection;
+  } else {
+    effectiveSelection = 'all';
+  }
+  const meetingId = effectiveSelection === 'all' ? null : (effectiveSelection || '__empty__');
   return { effectiveSelection, meetingId };
 }
 

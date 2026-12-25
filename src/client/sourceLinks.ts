@@ -8,10 +8,32 @@ export function isBrojsHost(hostname?: string): boolean {
 }
 
 export function resolveApiBaseUrl(apiBaseUrl?: string, hostname?: string): string {
-  if (apiBaseUrl && apiBaseUrl.trim().length > 0) {
-    return apiBaseUrl.trim().replace(/\/+$/, '');
+  const fallback = isBrojsHost(hostname) ? DEFAULT_BROJS_API_BASE : '/api';
+  if (!apiBaseUrl || /[\u0000-\u001f\u007f]/.test(apiBaseUrl)) return fallback;
+  const trimmed = apiBaseUrl.trim();
+  if (
+    !trimmed ||
+    /\s/.test(trimmed) ||
+    trimmed.includes('\\') ||
+    /[?#]/.test(trimmed) ||
+    trimmed.includes('..') ||
+    /%2e%2e/i.test(trimmed)
+  ) {
+    return fallback;
   }
-  return isBrojsHost(hostname) ? DEFAULT_BROJS_API_BASE : '/api';
+  if (trimmed.startsWith('/')) {
+    if (trimmed.startsWith('//')) return fallback;
+    return trimmed.replace(/\/+$/, '') || '/';
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || parsed.username || parsed.password) {
+      return fallback;
+    }
+    return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`;
+  } catch {
+    return fallback;
+  }
 }
 
 export function isCrossOrigin(apiBase: string): boolean {
@@ -31,7 +53,7 @@ export function calendarDate(now: Date, timeZone = TEAM_TIME_ZONE): string {
     month: '2-digit',
     day: '2-digit',
   }).formatToParts(now);
-  const part = (type: string) => parts.find((value) => value.type === type)!.value;
+  const part = (type: string) => parts.find((value) => value.type === type)?.value ?? '';
   return `${part('year')}-${part('month')}-${part('day')}`;
 }
 

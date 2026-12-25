@@ -3,6 +3,7 @@ import type { RequestFollowupDigestParams } from '../client/types';
 import type { FollowupSummary } from '../model/classify';
 import type { FollowupContext } from '../model/contextTypes';
 import { createLinkedAbortController, resolveDigestRunner } from '../client/digestRunner';
+import { isUnauthorized } from '../model/formatters';
 import { buildLocalDigest } from '../model/localDigest';
 import type { FollowupDigest, FollowupHorizon } from '../model/types';
 import { useDigestScope } from './useDigestScope';
@@ -52,6 +53,7 @@ export function useFollowupDigest(options: UseFollowupDigestOptions) {
       return;
     }
 
+    const canUseAi = aiParseEnabled && context?.auth?.role !== 'viewer';
     const { controller, cleanup } = createLinkedAbortController(context?.signal);
     digestAbortRef.current = controller;
     setDigestLoading(true);
@@ -59,13 +61,18 @@ export function useFollowupDigest(options: UseFollowupDigestOptions) {
       const result = await digestRunner({
         meetingId: effectiveSelection === 'all' ? null : effectiveSelection,
         asOfDate,
-        mode: aiParseEnabled ? 'live' : 'manual',
+        mode: canUseAi ? 'live' : 'manual',
         signal: controller.signal,
       });
       if (digestSeq.current !== seq || controller.signal.aborted) return;
       setDigestEntry({ scopeKey: requestScopeKey, digest: result });
     } catch (error) {
       if (digestSeq.current !== seq || controller.signal.aborted) return;
+      if (isUnauthorized(error)) {
+        context?.onUnauthorized?.();
+        setDigestError('Сессия истекла. Войдите снова.');
+        return;
+      }
       setDigestError(error instanceof Error ? error.message : 'Не удалось собрать дайджест.');
     } finally {
       cleanup();

@@ -80,12 +80,17 @@ test('допускает dueDate: null, пустую строку, отсутс�
   expect(data.tasks[0].dueDate).toBeNull();
 });
 
-test('resolveApiBaseUrl выбирает replica.readmepls.ru на BroJS-хостах и /api локально', () => {
+test('resolveApiBaseUrl выбирает replica.readmepls.ru на BroJS-хостах, /api локально и отклоняет небезопасные URL', () => {
   expect(resolveApiBaseUrl(undefined, 'ift-1.brojs.ru')).toBe(DEFAULT_BROJS_API_BASE);
   expect(resolveApiBaseUrl(undefined, 'static.brojs.ru')).toBe(DEFAULT_BROJS_API_BASE);
   expect(resolveApiBaseUrl(undefined, 'replica.readmepls.ru')).toBe('/api');
   expect(resolveApiBaseUrl(undefined, 'localhost')).toBe('/api');
   expect(resolveApiBaseUrl('https://custom.example/api/', 'localhost')).toBe('https://custom.example/api');
+  expect(resolveApiBaseUrl('javascript:alert(1)', 'localhost')).toBe('/api');
+  expect(resolveApiBaseUrl('//evil.example/api', 'ift-1.brojs.ru')).toBe(DEFAULT_BROJS_API_BASE);
+  expect(resolveApiBaseUrl('https://custom.example/api/../secret', 'localhost')).toBe('/api');
+  expect(resolveApiBaseUrl('/api\r\nX-Injected: 1', 'localhost')).toBe('/api');
+  expect(resolveApiBaseUrl('https://user:pass@custom.example/api', 'localhost')).toBe('/api');
 });
 
 test('кросс-доменный API сохраняет sessionToken, шлёт X-Replica-Session и credentials: include', async () => {
@@ -357,4 +362,17 @@ test('requestFollowupDigest валидирует agentMeta и отбрасыва
     mode: 'live',
   });
   expect(withMalformed.agentMeta).toBeUndefined();
+});
+
+test('ensureSession в командном режиме с authenticated: false уведомляет onUnauthorized и не шлёт /tasks', async () => {
+  const onUnauthorized = jest.fn();
+  const fetcher = jest.fn().mockResolvedValue(
+    response({ ok: true, mode: 'team', authenticated: false }),
+  );
+  const client = createStandClient({ fetcher, onUnauthorized });
+
+  await expect(client.load()).rejects.toThrow('Сессия истекла');
+  expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(fetcher).toHaveBeenCalledWith('/api/session', expect.anything());
 });

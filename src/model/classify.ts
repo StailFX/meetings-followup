@@ -55,7 +55,7 @@ export function getFollowup(
   const nonArchived = tasks.filter((task) => !task.archived);
 
   const active = nonArchived.filter(
-    (task) => task.assignmentState === 'accepted'
+    (task): task is Task & { dueDate: string } => task.assignmentState === 'accepted'
       && isActiveTaskStatus(task.status)
       && isIsoDate(task.dueDate),
   );
@@ -74,11 +74,11 @@ export function getFollowup(
     .sort(compareUnconfirmed);
 
   return {
-    overdue: active.filter((task) => task.dueDate! < baseDate),
+    overdue: active.filter((task) => task.dueDate < baseDate),
     upcoming: active.filter((task) =>
       horizon === 'all'
-        ? task.dueDate! >= baseDate
-        : task.dueDate! >= baseDate && task.dueDate! <= lastDay,
+        ? task.dueDate >= baseDate
+        : task.dueDate >= baseDate && task.dueDate <= lastDay,
     ),
     openQuestions: questions.filter((question) => question.status === 'open'),
     unconfirmed,

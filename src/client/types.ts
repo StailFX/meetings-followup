@@ -1,9 +1,10 @@
+import { SESSION_TOKEN_KEY, TRUSTED_API_ORIGIN } from '@replica/ui/runtime';
 import type { MeetingSummary, Question, QuestionStatus, SourceRef, Task } from '../model/types';
 
 // Общий пояс команды на пилоте. Не зависит от настроек компьютера пользователя.
 export const TEAM_TIME_ZONE = 'Europe/Moscow';
-export const DEFAULT_BROJS_API_BASE = 'https://replica.readmepls.ru/api';
-export const SESSION_STORAGE_KEY = 'replica.session.token.v1';
+export const DEFAULT_BROJS_API_BASE = `${TRUSTED_API_ORIGIN}/api`;
+export const SESSION_STORAGE_KEY = SESSION_TOKEN_KEY;
 
 export type FollowupData = {
   tasks: Task[];

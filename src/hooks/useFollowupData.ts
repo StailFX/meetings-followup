@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createLinkedAbortController } from '../client/digestRunner';
 import type { FollowupData, SetQuestionStatusCommand } from '../client/types';
 import type { FollowupContext } from '../model/contextTypes';
 import { demoMeetings, demoTasks, loadDemoQuestions, saveDemoQuestions } from '../model/demoData';
@@ -33,53 +34,49 @@ export function useFollowupData(options: UseFollowupDataOptions) {
   const live = Boolean(services) || isStand;
   const rootRef = useRef<HTMLElement | null>(null);
 
-  const [tasks, setTasks] = useState<readonly Task[]>(() =>
-    services ? [] : standData ? standData.tasks : demoTasks,
-  );
-  const [meetings, setMeetings] = useState<readonly MeetingSummary[]>(() =>
-    services ? [] : standData ? standData.meetings : demoMeetings,
-  );
-  const [questions, setQuestions] = useState<Question[]>(() =>
-    services ? [] : standData ? [...standData.questions] : loadDemoQuestions(),
-  );
+  const [tasks, setTasks] = useState<readonly Task[]>(() => (services ? [] : standData ? standData.tasks : demoTasks));
+  const [meetings, setMeetings] = useState<readonly MeetingSummary[]>(() => (services ? [] : standData ? standData.meetings : demoMeetings));
+  const [questions, setQuestions] = useState<Question[]>(() => (services ? [] : standData ? [...standData.questions] : loadDemoQuestions()));
   const [loading, setLoading] = useState(Boolean(services));
-
   const loadSeq = useRef(0);
+  const loadAbortRef = useRef<AbortController | null>(null);
   const liveActive = useRef(false);
   const savingQuestion = useRef(false);
   const pendingRefresh = useRef(false);
+  const teamId = context?.auth?.team?.id;
 
   useEffect(() => {
     if (!isStand || !standData) return;
-    setTasks(standData.tasks);
-    setMeetings(standData.meetings);
-    setQuestions([...standData.questions]);
+    setTasks(standData.tasks); setMeetings(standData.meetings); setQuestions([...standData.questions]);
   }, [isStand, standData]);
 
   const reloadLive = useCallback(async (opts?: { preserveError?: boolean }) => {
-    if (!services) return;
+    if (!services || context?.signal?.aborted) return;
+    loadAbortRef.current?.abort();
+    const { controller, cleanup } = createLinkedAbortController(context?.signal);
+    loadAbortRef.current = controller;
     const seq = ++loadSeq.current;
     try {
-      const snapshot = await fetchLiveFollowupSnapshot(services);
-      if (loadSeq.current !== seq) return;
-      setTasks(snapshot.tasks);
-      setQuestions(snapshot.questions);
-      setMeetings(snapshot.meetings);
+      const snapshot = await fetchLiveFollowupSnapshot(services, controller.signal);
+      if (loadSeq.current !== seq || controller.signal.aborted) return;
+      setTasks(snapshot.tasks); setQuestions(snapshot.questions); setMeetings(snapshot.meetings);
       if (!opts?.preserveError) dispatch(clearError());
     } catch (error) {
-      if (loadSeq.current !== seq) return;
-      if (isUnauthorized(error)) {
-        onUnauthorized?.();
-        dispatch(setError('Сессия истекла. Войдите снова.'));
-        return;
-      }
+      if (loadSeq.current !== seq || controller.signal.aborted) return;
+      if (isUnauthorized(error)) { onUnauthorized?.(); dispatch(setError('Сессия истекла. Войдите снова.')); return; }
       dispatch(setError(error instanceof Error ? error.message : 'Не удалось загрузить данные сводки.'));
     } finally {
+      cleanup();
+      if (loadAbortRef.current === controller) loadAbortRef.current = null;
       if (loadSeq.current === seq) setLoading(false);
     }
-  }, [dispatch, services, onUnauthorized]);
+  }, [context?.signal, dispatch, services, onUnauthorized]);
 
-  useLiveRefresh({ services, rootRef, loadSeq, liveActive, savingQuestion, pendingRefresh, setLoading, reloadLive });
+  useLiveRefresh({
+    services, teamId, signal: context?.signal, rootRef, loadSeq, loadAbortRef,
+    liveActive, savingQuestion, pendingRefresh, setLoading, reloadLive,
+    resetData: () => { setTasks([]); setMeetings([]); setQuestions([]); },
+  });
 
   useEffect(() => {
     if (live) return;

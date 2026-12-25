@@ -20,8 +20,6 @@ export const followupTheme = createMfeThemePalette({
   },
 });
 
-export const followupPalette = followupTheme.colors;
-
 export type FollowupTheme = typeof followupTheme;
 
 declare module '@emotion/react' {

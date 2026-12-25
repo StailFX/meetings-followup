@@ -66,13 +66,13 @@ export function buildMeetingSummaries(
   return Array.from(meetingMap, ([id, title]) => ({ id, title }));
 }
 
-export async function fetchLiveFollowupSnapshot(services: FollowupServices) {
+export async function fetchLiveFollowupSnapshot(services: FollowupServices, signal?: AbortSignal) {
   const [tasks, questions, meetings] = await Promise.all([
-    services.listTasks(),
-    services.listQuestions(),
+    services.listTasks(signal),
+    services.listQuestions(signal),
     services.listMeetings
-      ? services.listMeetings().catch((err: unknown) => {
-          if (isUnauthorized(err)) throw err;
+      ? services.listMeetings(signal).catch((err: unknown) => {
+          if (isUnauthorized(err) || signal?.aborted) throw err;
           return [];
         })
       : Promise.resolve([]),

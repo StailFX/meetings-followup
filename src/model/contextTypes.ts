@@ -7,9 +7,9 @@ import type { DemoPlan } from './demoPlan';
 import type { FollowupDigest, MeetingSummary, Question, Task } from './types';
 
 export type FollowupServices = {
-  listMeetings?: () => Promise<readonly MeetingSummary[]>;
-  listTasks: () => Promise<readonly Task[]>;
-  listQuestions: () => Promise<readonly Question[]>;
+  listMeetings?: (signal?: AbortSignal) => Promise<readonly MeetingSummary[]>;
+  listTasks: (signal?: AbortSignal) => Promise<readonly Task[]>;
+  listQuestions: (signal?: AbortSignal) => Promise<readonly Question[]>;
   setQuestionStatus: (command: SetQuestionStatusCommand) => Promise<Question>;
   getLatestDigest?: (meetingId: string | null) => Promise<FollowupDigest | null>;
   generateDigest?: (params: RequestFollowupDigestParams) => Promise<FollowupDigest>;

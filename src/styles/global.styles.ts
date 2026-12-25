@@ -41,6 +41,3 @@ export const followupGlobalStylesEmbedded = css`
     scroll-margin-top: 0;
   }
 `;
-
-export const followupGlobalStyles = (embedded = false) =>
-  embedded ? followupGlobalStylesEmbedded : followupGlobalStylesStandalone;

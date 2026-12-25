@@ -811,4 +811,66 @@ describe('Follow-up Digest UI & aiParse toggle', () => {
       'Некорректный ответ /api/followup/digest.',
     );
   });
+
+  test('роль viewer отправляет mode: manual вместо live и не получает 403', async () => {
+    const user = userEvent.setup();
+    const generateDigest = jest.fn().mockResolvedValue({
+      scopeTitle: 'Все встречи команды',
+      asOfDate: FIXED_AS_OF_DATE,
+      headline: 'Сводка по данным команды.',
+      highlights: [],
+      risks: [],
+      nextSteps: [],
+      shareText: 'Сводка по данным команды.',
+      mode: 'manual',
+    });
+    const services = {
+      listMeetings: jest.fn().mockResolvedValue([{ id: 'm1', title: 'Планёрка' }]),
+      listTasks: jest.fn().mockResolvedValue([]),
+      listQuestions: jest.fn().mockResolvedValue([]),
+      setQuestionStatus: jest.fn(),
+      generateDigest,
+    };
+
+    render(
+      <Screen
+        aiParseEnabled={true}
+        context={{ basePath: '/', auth: { role: 'viewer' }, services, asOfDate: FIXED_AS_OF_DATE, embedded: true }}
+      />,
+    );
+
+    const digestRegion = await screen.findByRole('region', { name: 'Дайджест для отправки' });
+    await user.click(within(digestRegion).getByRole('button', { name: 'Собрать дайджест' }));
+    expect(generateDigest).toHaveBeenCalledWith(expect.objectContaining({ mode: 'manual' }));
+    expect(await within(digestRegion).findByText('Сводка по данным команды.')).toBeVisible();
+  });
+
+  test('401 при генерации дайджеста вызывает context.onUnauthorized, а двойной клик не шлёт дубль', async () => {
+    const onUnauthorized = jest.fn();
+    let rejectDigest!: (err: unknown) => void;
+    const generateDigest = jest.fn(() => new Promise<FollowupDigest>((_r, rej) => { rejectDigest = rej; }));
+    const services = {
+      listMeetings: jest.fn().mockResolvedValue([{ id: 'm1', title: 'Планёрка' }]),
+      listTasks: jest.fn().mockResolvedValue([]),
+      listQuestions: jest.fn().mockResolvedValue([]),
+      setQuestionStatus: jest.fn(),
+      generateDigest,
+    };
+
+    render(
+      <Screen
+        context={{ basePath: '/', auth: { role: 'owner' }, services, onUnauthorized, asOfDate: FIXED_AS_OF_DATE, embedded: true }}
+      />,
+    );
+
+    const digestRegion = await screen.findByRole('region', { name: 'Дайджест для отправки' });
+    const btn = within(digestRegion).getByRole('button', { name: 'Собрать дайджест' });
+    fireEvent.click(btn);
+    fireEvent.click(btn);
+    expect(generateDigest).toHaveBeenCalledTimes(1);
+
+    await act(async () => { rejectDigest({ status: 401 }); });
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    expect(await within(digestRegion).findByRole('alert')).toHaveTextContent('Сессия истекла');
+  });
 });

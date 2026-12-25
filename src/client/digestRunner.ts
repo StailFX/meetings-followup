@@ -29,8 +29,9 @@ export function resolveDigestRunner({
   if (onStandDigest) return onStandDigest;
   const services = context?.services;
   if (!services || sandbox) return null;
-  if (services.generateDigest) {
-    return (params) => services.generateDigest!(params).then(parseFollowupDigest);
+  const generateDigest = services.generateDigest;
+  if (generateDigest) {
+    return (params) => generateDigest(params).then(parseFollowupDigest);
   }
   if (hostSession) {
     return (params) =>
